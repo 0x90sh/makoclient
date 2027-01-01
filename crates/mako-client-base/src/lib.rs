@@ -27,6 +27,7 @@ pub mod crosshair;
 pub mod debug_screen;
 pub mod demo;
 pub mod environment;
+pub mod fitted;
 pub mod font;
 pub mod fov;
 pub mod frame_graph;

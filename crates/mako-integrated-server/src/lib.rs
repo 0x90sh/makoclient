@@ -28,6 +28,7 @@ pub use messages::{
     BlockActionKind, BotCombatStats, BotMode, ClientMessage, EnvironmentControl, KitPreset,
     LocalMessage, PlayerInput, ProtocolVersion, SandboxConfig, WeatherState,
 };
+pub use older_copy::Damage;
 pub use overworld::{GENERATOR_VERSION, Surface, Terrain};
 pub use physics::{MoveQuery, body_box, move_body, reach_to_box, sprint_horizontal_scale};
 pub use save::{

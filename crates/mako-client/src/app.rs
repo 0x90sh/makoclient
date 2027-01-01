@@ -13,8 +13,8 @@ use mako_client_base::auto_quality::Quality;
 use mako_client_base::hardware::{FirstStart, Machine};
 use mako_client_base::quality_control::{GameFrame, QualityControl};
 use mako_integrated_server::{
-    ChunkStore, GameMode, GameRules, PlayerData, SavedTiles, Saves, Terrain, now_ms, random_seed,
-    read_player, read_tiles,
+    ChunkStore, GameMode, GameRules, PlayerData, SaveError, SavedTiles, Saves, Terrain, now_ms,
+    random_seed, read_player, read_tiles,
 };
 use mako_inventory::{Key, creative::KeyPress, items::armor_points};
 use mako_physics::{
@@ -3101,8 +3101,7 @@ impl App {
         let (meta, store, save_dir, assigned_id, lock) = match opened {
             Ok(opened) => opened,
             Err(error) => {
-                log::warn!("cannot open the world {folder}: {error}");
-                self.menu.show_world_error(error.to_string());
+                self.world_did_not_open(saves, folder, &error, error.to_string());
                 return;
             }
         };
@@ -3110,9 +3109,8 @@ impl App {
         let (saved_tiles, player_data) = match saved {
             Ok(saved) => saved,
             Err(error) => {
-                log::warn!("cannot open the world {folder}: {error}");
-                self.menu
-                    .show_world_error(format!("Cannot open the world: {error}"));
+                let message = format!("Cannot open the world: {error}");
+                self.world_did_not_open(saves, folder, &error, message);
                 return;
             }
         };
@@ -3238,6 +3236,21 @@ impl App {
         timer.opened(Instant::now());
         self.world_start = Some(timer);
         log::info!("entered the world {folder}");
+    }
+
+    fn world_did_not_open(
+        &mut self,
+        saves: &Saves,
+        folder: &str,
+        error: &SaveError,
+        message: String,
+    ) {
+        log::warn!("cannot open the world {folder}: {error}");
+        match saves.damage(folder, error) {
+            Some(damage) if damage.has_a_way_out() => self.menu.ask_about_damage(folder, damage),
+            Some(damage) => self.menu.show_world_error(damage.no_way_out()),
+            None => self.menu.show_world_error(message),
+        }
     }
 
     fn enter_default_world(&mut self) {
@@ -13372,6 +13385,177 @@ mod tests {
             assert!(app.world_save.is_none(), "{file}");
             assert_eq!(std::fs::read(&path).unwrap(), b"{ not json", "{file}");
         }
+    }
+
+    /// A world with a block, an item and a chest, played once and left.
+    fn played_world(saves: &Saves) -> (String, std::path::PathBuf) {
+        use mako_integrated_server::{SavedContainer, SavedSlot, SavedStack};
+
+        let (folder, _) = saves.create("Played", 1, GameMode::Survival, 0).unwrap();
+        let dir = saves.dir(&folder).unwrap();
+        let diamond = SavedSlot {
+            slot: 36,
+            stack: SavedStack {
+                item: 264,
+                count: 3,
+                ..SavedStack::default()
+            },
+        };
+        let player = PlayerData {
+            inventory: vec![diamond.clone()],
+            ..PlayerData::default()
+        };
+        let chest = SavedContainer {
+            position: [1, 64, 1],
+            slots: vec![SavedSlot { slot: 0, ..diamond }],
+        };
+        let tiles = SavedTiles {
+            chests: vec![chest],
+            ..SavedTiles::default()
+        };
+        let mut store = ChunkStore::default();
+        let sections = Vec::new();
+        store.insert(50, 50, mako_integrated_server::SavedChunk { sections });
+        mako_integrated_server::write_player(&dir, &player).unwrap();
+        mako_integrated_server::write_tiles(&dir, &tiles).unwrap();
+        mako_integrated_server::write_chunks(&dir, &store).unwrap();
+        let mut app = zoom_app();
+        app.enter_world_in(saves, &folder);
+        assert!(app.world_save.is_some());
+        app.leave_game(Page::Title);
+        app.wait_for_saves();
+        (folder, dir)
+    }
+
+    #[test]
+    fn a_damaged_file_asks_and_then_the_world_opens_with_the_older_copy() {
+        for file in ["player.json", "tiles.json", "chunks.bin"] {
+            let root = tempfile::tempdir().unwrap();
+            let saves = Saves::new(Some(root.path().to_path_buf()));
+            let (folder, dir) = played_world(&saves);
+            let good = std::fs::read(dir.join(file)).unwrap();
+            std::fs::write(dir.join(file), b"{ not json").unwrap();
+            let mut app = zoom_app();
+            app.in_game = false;
+            app.menu.set_worlds_root(Some(root.path().to_path_buf()));
+            app.enter_world_in(&saves, &folder);
+            assert!(!app.in_game, "{file}: it opens without a word");
+            assert_eq!(std::fs::read(dir.join(file)).unwrap(), b"{ not json");
+            let pressed = app.menu.click_world_button("Use Older Copy");
+            assert_eq!(
+                pressed,
+                Some(Some(MenuEvent::PlayWorld(folder.clone()))),
+                "{file}: there is no way to open the world"
+            );
+            assert_eq!(
+                std::fs::read(dir.join(format!("{file}.damaged"))).unwrap(),
+                b"{ not json",
+                "{file}: the damaged file is not kept"
+            );
+            assert!(std::fs::read(dir.join(file)).unwrap() == good, "{file}");
+            app.enter_world_in(&saves, &folder);
+            assert!(app.in_game && app.world_save.is_some(), "{file}");
+            let held = app.world.inventory.slot(36).map(|s| (s.item, s.count));
+            assert_eq!(held, Some((264, 3)), "{file}");
+            let chest = app.survival.as_ref().unwrap().tiles().chest([1, 64, 1]);
+            assert_eq!(chest[0].as_ref().map(|s| s.item), Some(264), "{file}");
+            app.leave_game(Page::Title);
+            app.wait_for_saves();
+        }
+    }
+
+    #[test]
+    fn without_an_older_copy_only_the_player_decides_to_open_without_the_file() {
+        for (file, can_open) in [
+            ("player.json", true),
+            ("tiles.json", true),
+            ("chunks.bin", false),
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            let saves = Saves::new(Some(root.path().to_path_buf()));
+            let (folder, dir) = played_world(&saves);
+            let _ = std::fs::remove_file(dir.join(format!("{file}.old")));
+            std::fs::write(dir.join(file), b"{ not json").unwrap();
+            let mut app = zoom_app();
+            app.in_game = false;
+            app.menu.set_worlds_root(Some(root.path().to_path_buf()));
+            app.enter_world_in(&saves, &folder);
+            assert!(!app.in_game, "{file}: it opens without a word");
+            assert_eq!(app.menu.click_world_button("Use Older Copy"), None);
+            let pressed = app.menu.click_world_button("Open Without It");
+            let play = Some(MenuEvent::PlayWorld(folder.clone()));
+            assert_eq!(pressed, can_open.then_some(play), "{file}");
+            if !can_open {
+                assert_eq!(std::fs::read(dir.join(file)).unwrap(), b"{ not json");
+                continue;
+            }
+            assert_eq!(
+                std::fs::read(dir.join(format!("{file}.damaged"))).unwrap(),
+                b"{ not json",
+                "{file}: the damaged file is not kept"
+            );
+            app.enter_world_in(&saves, &folder);
+            assert!(app.in_game, "{file}");
+            app.leave_game(Page::Title);
+            app.wait_for_saves();
+        }
+    }
+
+    #[test]
+    fn only_a_missing_chunk_file_can_also_be_left_out_when_there_is_an_older_copy() {
+        for missing in [true, false] {
+            let root = tempfile::tempdir().unwrap();
+            let saves = Saves::new(Some(root.path().to_path_buf()));
+            let (folder, dir) = played_world(&saves);
+            let path = dir.join("chunks.bin");
+            let good = std::fs::read(&path).unwrap();
+            if missing {
+                std::fs::remove_file(&path).unwrap();
+            } else {
+                std::fs::write(&path, b"{ not chunks").unwrap();
+            }
+            let mut app = zoom_app();
+            app.in_game = false;
+            app.menu.set_worlds_root(Some(root.path().to_path_buf()));
+            app.enter_world_in(&saves, &folder);
+            assert!(!app.in_game, "it opens without a word");
+            assert_eq!(app.menu.click_world_button("Cancel"), Some(None));
+            assert_eq!(path.exists(), !missing, "Cancel changes nothing");
+            app.enter_world_in(&saves, &folder);
+            let pressed = app.menu.click_world_button("Open Without It");
+            if !missing {
+                assert_eq!(pressed, None, "a damaged file has to be replaced");
+                assert!(app.menu.click_world_button("Use Older Copy").is_some());
+                continue;
+            }
+            assert_eq!(pressed, Some(Some(MenuEvent::PlayWorld(folder.clone()))));
+            assert!(std::fs::read(dir.join("chunks.bin.damaged")).unwrap() == good);
+            app.enter_world_in(&saves, &folder);
+            assert!(app.in_game);
+            app.leave_game(Page::Title);
+            app.wait_for_saves();
+            assert!(!path.exists(), "the older copy came back");
+        }
+    }
+
+    #[test]
+    fn a_world_of_a_newer_game_gets_no_question() {
+        let root = tempfile::tempdir().unwrap();
+        let saves = Saves::new(Some(root.path().to_path_buf()));
+        let (folder, dir) = played_world(&saves);
+        let mut newer = std::fs::read(dir.join("chunks.bin")).unwrap();
+        newer[4] = 9;
+        std::fs::write(dir.join("chunks.bin"), &newer).unwrap();
+        let mut app = zoom_app();
+        app.in_game = false;
+        app.menu.set_worlds_root(Some(root.path().to_path_buf()));
+        app.enter_world_in(&saves, &folder);
+        assert!(!app.in_game);
+        for button in ["Use Older Copy", "Open Without It"] {
+            assert_eq!(app.menu.click_world_button(button), None, "{button}");
+        }
+        assert!(app.menu.click_world_button("Play Selected World").is_some());
+        assert!(std::fs::read(dir.join("chunks.bin")).unwrap() == newer);
     }
 
     #[test]

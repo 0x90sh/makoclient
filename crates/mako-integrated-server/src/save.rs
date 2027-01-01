@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::flat::FlatTerrain;
-use crate::older_copy;
+use crate::older_copy::{self, Damage, Loss, Without};
 use crate::overworld::{GENERATOR_VERSION, Terrain};
 
 pub const FORMAT_VERSION: u32 = 1;
@@ -764,6 +764,10 @@ enum WorldFile {
 impl WorldFile {
     const ALL: [Self; 4] = [Self::Meta, Self::Chunks, Self::Tiles, Self::Player];
 
+    fn called(what: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|file| file.what() == what)
+    }
+
     fn what(self) -> &'static str {
         match self {
             Self::Meta => META,
@@ -780,6 +784,32 @@ impl WorldFile {
             Self::Tiles => TILES_FILE,
             Self::Player => PLAYER_FILE,
         })
+    }
+
+    fn loss(self) -> Loss {
+        match self {
+            Self::Meta => Loss {
+                back: "Your position, the time of day and the world's settings go back to that time.",
+                without: Without::Never,
+            },
+            Self::Chunks => Loss {
+                back: "All changes to the land go back to that time.",
+                without: Without::IfMissing("All changes to the land would be gone."),
+            },
+            Self::Tiles => Loss {
+                back: "All chests, furnaces, signs, the ender chest and command blocks go back to that \
+                       time.",
+                without: Without::Always(
+                    "All chests, furnaces, signs, the ender chest and command blocks would be empty.",
+                ),
+            },
+            Self::Player => Loss {
+                back: "Your items, experience, bed and animals go back to that time.",
+                without: Without::Always(
+                    "Your items, experience, bed and all animals would be gone.",
+                ),
+            },
+        }
     }
 
     /// What the file says when there is nothing to keep.
@@ -803,7 +833,17 @@ impl WorldFile {
         older_copy::remove(&self.path(dir), self.what(), &self.empty())
     }
 
-    /// Reads the file or its copy, which has to be there, the way a world that opens does.
+    /// Reads the file the way a world that opens does.
+    fn read(self, dir: &Path) -> Result<(), SaveError> {
+        match self {
+            Self::Meta => read_meta(dir).map(drop),
+            Self::Chunks => read_chunks(dir).map(drop),
+            Self::Tiles => read_tiles(dir).map(drop),
+            Self::Player => read_player(dir).map(drop),
+        }
+    }
+
+    /// The same for a copy of it, which has to be there.
     fn check(self, path: &Path) -> Result<(), SaveError> {
         let there = match self {
             Self::Meta => meta_at(path)?.is_some(),
@@ -816,6 +856,11 @@ impl WorldFile {
         } else {
             Err(SaveError::io(self.what())(io::ErrorKind::NotFound.into()))
         }
+    }
+
+    fn damage(self, dir: &Path, reason: &'static str) -> Damage {
+        let names = (self.what(), reason);
+        Damage::new(&self.path(dir), names, self.loss(), |copy| self.check(copy))
     }
 }
 
@@ -852,6 +897,8 @@ fn copy_changed_files(dir: &Path, check: impl Fn(WorldFile, &Path) -> Result<(),
 pub struct WorldEntry {
     pub folder: String,
     pub meta: Result<WorldMeta, String>,
+    /// The world file is damaged, and there is an older copy of it.
+    pub damage: Option<Damage>,
 }
 
 #[derive(Debug, Clone)]
@@ -890,8 +937,17 @@ impl Saves {
             if !kind.is_dir() || !valid_folder(&folder) {
                 continue;
             }
-            let meta = read_meta(&item.path()).map_err(|error| error.to_string());
-            entries.push(WorldEntry { folder, meta });
+            let meta = read_meta(&item.path());
+            let damage = meta
+                .as_ref()
+                .err()
+                .and_then(|error| self.damage(&folder, error))
+                .filter(Damage::has_older_copy);
+            entries.push(WorldEntry {
+                folder,
+                meta: meta.map_err(|error| error.to_string()),
+                damage,
+            });
             if entries.len() >= MAX_WORLDS {
                 break;
             }
@@ -989,6 +1045,62 @@ impl Saves {
         fs::remove_dir_all(dir).map_err(SaveError::io("world folder"))
     }
 
+    /// What to ask the player when a world does not open. `None` if the error is not damage.
+    pub fn damage(&self, folder: &str, error: &SaveError) -> Option<Damage> {
+        let (what, reason) = older_copy::damage_in(error)?;
+        let dir = self.dir(folder).ok()?;
+        let damage = WorldFile::called(what)?.damage(&dir, reason);
+        // Without a copy the message of the system says more.
+        let asks = damage.has_older_copy() || matches!(error, SaveError::Damaged { .. });
+        asks.then_some(damage)
+    }
+
+    /// Goes back to the older copy of the damaged file. The damaged one stays in the folder.
+    pub fn use_older_copy(&self, folder: &str, damage: &Damage) -> Result<(), SaveError> {
+        self.repair(folder, damage, |file, damage| {
+            if !damage.has_older_copy() {
+                return Err(SaveError::damaged(file.what(), "its older copy is gone"));
+            }
+            older_copy::restore(damage.path(), file.what())
+        })
+    }
+
+    /// Lets the world open without the damaged file. It stays in the folder, and so does its copy.
+    pub fn open_without(&self, folder: &str, damage: &Damage) -> Result<(), SaveError> {
+        self.repair(folder, damage, |file, damage| {
+            if damage.without().is_none() {
+                return Err(SaveError::damaged(
+                    file.what(),
+                    "an older copy can replace it",
+                ));
+            }
+            older_copy::leave_out(damage.path(), file.what())
+        })
+    }
+
+    fn repair(
+        &self,
+        folder: &str,
+        damage: &Damage,
+        work: impl FnOnce(WorldFile, &Damage) -> Result<(), SaveError>,
+    ) -> Result<(), SaveError> {
+        let _lock = self.lock(folder)?;
+        let dir = self.dir(folder)?;
+        let file = WorldFile::ALL
+            .into_iter()
+            .find(|file| file.path(&dir) == damage.path())
+            .ok_or(SaveError::InvalidFolder)?;
+        // Looks again: a file that can be read after all must not be replaced.
+        let Err(error) = file.read(&dir) else {
+            return Ok(());
+        };
+        match older_copy::damage_in(&error) {
+            Some(_) if damage.is_as_asked() => work(file, damage),
+            Some((_, reason)) => work(file, &file.damage(&dir, reason)),
+            None => Err(error),
+        }
+    }
+
     pub fn open(&self, folder: &str) -> Result<(WorldMeta, ChunkStore), SaveError> {
         self.open_assigning_id(folder)
             .map(|(meta, chunks, _)| (meta, chunks))
@@ -1058,7 +1170,13 @@ fn open_file(path: &Path, what: &'static str) -> Result<Option<fs::File>, SaveEr
 
 pub fn read_meta(dir: &Path) -> Result<WorldMeta, SaveError> {
     let path = dir.join(META_FILE);
-    meta_at(&path)?.ok_or_else(|| SaveError::io(META)(io::ErrorKind::NotFound.into()))
+    match meta_at(&path)? {
+        Some(meta) => Ok(meta),
+        None => {
+            older_copy::never_written(&path, META)?;
+            Err(SaveError::io(META)(io::ErrorKind::NotFound.into()))
+        }
+    }
 }
 
 fn meta_at(path: &Path) -> Result<Option<WorldMeta>, SaveError> {
@@ -1120,7 +1238,11 @@ pub fn write_meta(dir: &Path, meta: &WorldMeta) -> Result<(), SaveError> {
 }
 
 pub fn read_player(dir: &Path) -> Result<PlayerData, SaveError> {
-    Ok(player_at(&dir.join(PLAYER_FILE))?.unwrap_or_default())
+    let path = dir.join(PLAYER_FILE);
+    match player_at(&path)? {
+        Some(player) => Ok(player),
+        None => older_copy::never_written(&path, PLAYER).map(|()| PlayerData::default()),
+    }
 }
 
 fn player_at(path: &Path) -> Result<Option<PlayerData>, SaveError> {
@@ -1224,7 +1346,11 @@ fn json_bytes(value: &impl Serialize, most: u64, what: &'static str) -> Result<V
 }
 
 pub fn read_tiles(dir: &Path) -> Result<SavedTiles, SaveError> {
-    Ok(tiles_at(&dir.join(TILES_FILE))?.unwrap_or_default())
+    let path = dir.join(TILES_FILE);
+    match tiles_at(&path)? {
+        Some(tiles) => Ok(tiles),
+        None => older_copy::never_written(&path, TILES).map(|()| SavedTiles::default()),
+    }
 }
 
 fn tiles_at(path: &Path) -> Result<Option<SavedTiles>, SaveError> {
@@ -1256,7 +1382,11 @@ impl TileBytes {
 }
 
 pub fn read_chunks(dir: &Path) -> Result<ChunkStore, SaveError> {
-    Ok(chunks_at(&dir.join(CHUNK_FILE))?.unwrap_or_default())
+    let path = dir.join(CHUNK_FILE);
+    match chunks_at(&path)? {
+        Some(chunks) => Ok(chunks),
+        None => older_copy::never_written(&path, CHUNKS).map(|()| ChunkStore::default()),
+    }
 }
 
 fn chunks_at(path: &Path) -> Result<Option<ChunkStore>, SaveError> {
@@ -2180,6 +2310,25 @@ mod tests {
     }
 
     #[test]
+    fn a_missing_file_with_an_older_copy_is_damage_and_not_an_empty_world() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let keep = |file: &str| {
+            let old = dir.path().join(format!("{file}.old"));
+            fs::rename(dir.path().join(file), old).expect("rename");
+        };
+        write_player(dir.path(), &player_with(1)).expect("write");
+        write_tiles(dir.path(), &tiles_with(1)).expect("write");
+        write_chunks(dir.path(), &store()).expect("write");
+        for file in [PLAYER_FILE, TILES_FILE, CHUNK_FILE] {
+            keep(file);
+        }
+        let damaged = |error| matches!(error, Some(SaveError::Damaged { .. }));
+        assert!(damaged(read_player(dir.path()).err()), "an empty inventory");
+        assert!(damaged(read_tiles(dir.path()).err()), "empty chests");
+        assert!(damaged(read_chunks(dir.path()).err()), "no buildings");
+    }
+
+    #[test]
     fn a_world_emptied_by_the_player_has_no_older_copy_that_could_come_back() {
         let dir = tempfile::tempdir().expect("temp dir");
         for file in [TILES_FILE, CHUNK_FILE] {
@@ -2220,6 +2369,22 @@ mod tests {
         format!("{name}.old")
     }
 
+    fn damage(saves: &Saves, folder: &str, file: WorldFile) -> Damage {
+        let dir = saves.dir(folder).expect("dir");
+        let error = file.read(&dir).expect_err("the file is damaged");
+        saves.damage(folder, &error).expect("a question")
+    }
+
+    /// All files of the folder, without the lock.
+    fn everything(dir: &Path) -> BTreeMap<String, Vec<u8>> {
+        fs::read_dir(dir)
+            .expect("read")
+            .map(|item| item.expect("item").file_name().into_string().expect("name"))
+            .filter(|name| name != LOCK_FILE)
+            .map(|name| (name.clone(), bytes(dir, &name)))
+            .collect()
+    }
+
     /// Runs `work` again and again in new worlds, and stops it before its first step on the disk,
     /// before its second and so on, as if the power went off. Returns how many steps there are.
     fn stop_at_every_step(
@@ -2258,6 +2423,84 @@ mod tests {
     }
 
     #[test]
+    fn a_stop_while_the_older_copy_goes_back_never_loses_it() {
+        for file in WorldFile::ALL {
+            let name = FILES[file as usize];
+            let steps = stop_at_every_step(
+                || {
+                    let world = world_with_copies();
+                    fs::write(world.3.join(name), b"rubbish").expect("damage");
+                    world
+                },
+                |saves, folder, _| {
+                    let damage = damage(saves, folder, file);
+                    saves.use_older_copy(folder, &damage).expect("restore");
+                },
+                |saves, folder, dir, steps| {
+                    let good = bytes(dir, &old(name));
+                    let rubbish = everything(dir).into_values().any(|b| b == b"rubbish");
+                    assert!(
+                        rubbish,
+                        "{name} after {steps} steps: the damaged file is gone"
+                    );
+                    if file.read(dir).is_err() {
+                        let damage = damage(saves, folder, file);
+                        assert!(damage.has_older_copy(), "{name} after {steps} steps");
+                        saves.use_older_copy(folder, &damage).expect("again");
+                    }
+                    assert!(bytes(dir, name) == good, "{name} after {steps} steps");
+                },
+            );
+            assert!(steps >= 4, "{steps}");
+        }
+    }
+
+    #[test]
+    fn a_stop_while_a_file_is_left_out_loses_neither_it_nor_its_copy() {
+        for (file, missing) in [
+            (WorldFile::Chunks, true),
+            (WorldFile::Tiles, true),
+            (WorldFile::Tiles, false),
+            (WorldFile::Player, false),
+        ] {
+            let name = FILES[file as usize];
+            stop_at_every_step(
+                || {
+                    let world = world_with_copies();
+                    if missing {
+                        fs::remove_file(world.3.join(name)).expect("remove");
+                    } else {
+                        fs::write(world.3.join(name), b"rubbish").expect("damage");
+                        fs::write(world.3.join(old(name)), b"old rubbish").expect("damage");
+                    }
+                    world
+                },
+                |saves, folder, _| {
+                    let damage = damage(saves, folder, file);
+                    saves.open_without(folder, &damage).expect("leave out");
+                },
+                |saves, folder, dir, steps| {
+                    let old_first = dir.join(name).exists() && !dir.join(old(name)).exists();
+                    assert!(!old_first, "the copy went before the damaged file");
+                    if file.read(dir).is_err() {
+                        let damage = damage(saves, folder, file);
+                        assert!(damage.without().is_some(), "{name} after {steps} steps");
+                        saves.open_without(folder, &damage).expect("again");
+                    }
+                    file.read(dir).expect("the world opens");
+                    assert!(!dir.join(name).exists() && !dir.join(old(name)).exists());
+                    let all: Vec<_> = everything(dir)
+                        .into_iter()
+                        .filter(|(kept, _)| kept.starts_with(name))
+                        .collect();
+                    assert_eq!(all.len(), if missing { 1 } else { 2 }, "{name}: {steps}");
+                    assert!(all.iter().all(|(kept, _)| kept.contains(".damaged")));
+                },
+            );
+        }
+    }
+
+    #[test]
     fn a_stop_while_a_world_is_emptied_never_looks_like_a_lost_file() {
         let steps = stop_at_every_step(
             world_with_copies,
@@ -2275,6 +2518,20 @@ mod tests {
             },
         );
         assert_eq!(steps, 4);
+    }
+
+    #[test]
+    fn the_damaged_files_of_two_accidents_are_both_kept() {
+        let (_guard, saves, folder, dir) = world_with_copies();
+        for rubbish in ["first", "second", "third"] {
+            fs::write(dir.join(PLAYER_FILE), rubbish).expect("damage");
+            let damage = damage(&saves, &folder, WorldFile::Player);
+            saves.use_older_copy(&folder, &damage).expect("restore");
+            assert!(read_player(&dir).expect("player") == player_with(1));
+        }
+        assert_eq!(bytes(&dir, "player.json.damaged"), b"first");
+        assert_eq!(bytes(&dir, "player.json.damaged-1"), b"second");
+        assert_eq!(bytes(&dir, "player.json.damaged-2"), b"third");
     }
 
     #[test]
@@ -2331,6 +2588,96 @@ mod tests {
     }
 
     #[test]
+    fn only_damage_is_asked_about_and_only_a_copy_that_opens_is_offered() {
+        let (_guard, saves, folder, dir) = world_with_copies();
+        let newer = bytes(&dir, META_FILE);
+        let newer =
+            String::from_utf8(newer)
+                .expect("text")
+                .replacen("\"format\": 1", "\"format\": 2", 1);
+        fs::write(dir.join(META_FILE), &newer).expect("write");
+        let error = read_meta(&dir).expect_err("newer");
+        assert!(matches!(error, SaveError::Newer { .. }));
+        assert_eq!(saves.damage(&folder, &error), None);
+        assert_eq!(saves.list()[0].damage, None);
+        for error in [
+            SaveError::Locked,
+            SaveError::Unknown {
+                what: CHUNKS,
+                found: 0,
+            },
+            SaveError::io(PLAYER)(io::ErrorKind::PermissionDenied.into()),
+        ] {
+            assert_eq!(saves.damage(&folder, &error), None, "{error}");
+        }
+
+        fs::write(dir.join(META_FILE), b"rubbish").expect("write");
+        assert!(saves.list()[0].damage.is_some());
+        fs::write(dir.join(old(META_FILE)), newer).expect("write");
+        let closed = damage(&saves, &folder, WorldFile::Meta);
+        assert!(!closed.has_a_way_out());
+        assert_eq!(
+            closed.no_way_out(),
+            "The world file is damaged: it cannot be read. Its older copy is from a newer Mako."
+        );
+        assert_eq!(saves.list()[0].damage, None);
+    }
+
+    #[test]
+    fn a_missing_world_file_with_an_older_copy_can_come_back() {
+        let (_guard, saves, folder, dir) = world_with_copies();
+        fs::remove_file(dir.join(META_FILE)).expect("remove");
+        let damage = saves.list().remove(0).damage.expect("a question");
+        assert!(damage.without().is_none());
+        saves.use_older_copy(&folder, &damage).expect("restore");
+        assert_eq!(saves.open(&folder).expect("open").0.last_played, 1_000);
+        assert!(!dir.join("world.json.damaged").exists());
+    }
+
+    #[test]
+    fn only_a_missing_chunk_file_can_be_left_out() {
+        let (_guard, saves, folder, dir) = world_with_copies();
+        fs::write(dir.join(CHUNK_FILE), b"rubbish").expect("damage");
+        let before = everything(&dir);
+        let broken = damage(&saves, &folder, WorldFile::Chunks);
+        assert!(broken.has_older_copy() && broken.without().is_none());
+        assert!(saves.open_without(&folder, &broken).is_err());
+        assert!(everything(&dir) == before);
+
+        fs::remove_file(dir.join(CHUNK_FILE)).expect("remove");
+        let missing = damage(&saves, &folder, WorldFile::Chunks);
+        assert!(missing.has_older_copy() && missing.without().is_some());
+        // Without this the world would be locked although it was only emptied.
+        fs::write(dir.join(old(CHUNK_FILE)), b"rubbish").expect("damage");
+        let missing = damage(&saves, &folder, WorldFile::Chunks);
+        assert!(!missing.has_older_copy() && missing.without().is_some());
+        saves.open_without(&folder, &missing).expect("leave out");
+        assert!(saves.open(&folder).expect("open").1.is_empty());
+    }
+
+    #[test]
+    fn a_file_that_opens_after_all_and_a_world_open_elsewhere_are_left_alone() {
+        let (_guard, saves, folder, dir) = world_with_copies();
+        let good = bytes(&dir, PLAYER_FILE);
+        fs::write(dir.join(PLAYER_FILE), b"rubbish").expect("damage");
+        let damage = damage(&saves, &folder, WorldFile::Player);
+        let before = everything(&dir);
+        let lock = saves.lock(&folder).expect("lock");
+        let locked = saves.use_older_copy(&folder, &damage);
+        assert!(matches!(locked, Err(SaveError::Locked)));
+        let locked = saves.open_without(&folder, &damage);
+        assert!(matches!(locked, Err(SaveError::Locked)));
+        assert!(everything(&dir) == before);
+        drop(lock);
+
+        fs::write(dir.join(PLAYER_FILE), &good).expect("repair");
+        let before = everything(&dir);
+        saves.use_older_copy(&folder, &damage).expect("play");
+        saves.open_without(&folder, &damage).expect("play");
+        assert!(everything(&dir) == before);
+    }
+
+    #[test]
     fn a_copy_is_up_to_date_only_with_the_length_and_the_time_of_the_file() {
         let (_guard, _, _, dir) = world_with_copies();
         copy_at_closing(&dir);
@@ -2364,6 +2711,79 @@ mod tests {
         assert!(bytes(&dir, &old(CHUNK_FILE)) == copy);
         assert!(bytes(&dir, &old(PLAYER_FILE)) == bytes(&dir, PLAYER_FILE));
         assert!(dir.join("chunks.bin.old.tmp").exists());
+    }
+
+    #[test]
+    fn a_damaged_player_or_tile_file_with_a_good_copy_cannot_be_left_out() {
+        for (file, name) in [
+            (WorldFile::Player, PLAYER_FILE),
+            (WorldFile::Tiles, TILES_FILE),
+        ] {
+            let (_guard, saves, folder, dir) = world_with_copies();
+            fs::write(dir.join(name), b"rubbish").expect("damage");
+            let damage = damage(&saves, &folder, file);
+            assert_eq!(damage.without(), None, "{name}");
+            let before = everything(&dir);
+            assert!(saves.open_without(&folder, &damage).is_err(), "{name}");
+            assert!(everything(&dir) == before, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_step_that_fails_on_the_way_back_leaves_everything_as_it_was() {
+        let (_guard, saves, folder, dir) = world_with_copies();
+        fs::write(dir.join(PLAYER_FILE), b"rubbish").expect("damage");
+        let asked = damage(&saves, &folder, WorldFile::Player);
+        let before = everything(&dir);
+        let blocked = dir.join("player.json.tmp");
+        fs::create_dir(&blocked).expect("block");
+        assert!(saves.use_older_copy(&folder, &asked).is_err());
+        fs::remove_dir(&blocked).expect("unblock");
+        assert!(everything(&dir) == before, "the copy was not written");
+
+        for renames in 0..2 {
+            older_copy::fail_rename_after(renames);
+            assert!(saves.use_older_copy(&folder, &asked).is_err());
+            assert!(everything(&dir) == before, "rename {renames}");
+        }
+
+        let good = bytes(&dir, &old(PLAYER_FILE));
+        fs::write(dir.join(old(PLAYER_FILE)), b"old rubbish").expect("damage");
+        let before = everything(&dir);
+        assert!(saves.use_older_copy(&folder, &asked).is_err());
+        assert!(
+            everything(&dir) == before,
+            "the copy was damaged since the question"
+        );
+        let without = damage(&saves, &folder, WorldFile::Player);
+        for renames in 0..2 {
+            older_copy::fail_rename_after(renames);
+            assert!(saves.open_without(&folder, &without).is_err());
+            assert!(everything(&dir) == before, "left out, rename {renames}");
+        }
+
+        fs::write(dir.join(old(PLAYER_FILE)), good).expect("repair");
+        saves.use_older_copy(&folder, &asked).expect("restore");
+        assert!(read_player(&dir).expect("player") == player_with(1));
+    }
+
+    #[test]
+    fn a_copy_that_may_be_good_is_never_put_aside() {
+        for file in [WorldFile::Chunks, WorldFile::Tiles, WorldFile::Player] {
+            let (_guard, saves, folder, dir) = world_with_copies();
+            let (path, copy) = (file.path(&dir), dir.join(old(FILES[file as usize])));
+            fs::remove_file(&path).expect("remove");
+            let asked = damage(&saves, &folder, file);
+            assert!(asked.without().is_some(), "{file:?}");
+            // A folder cannot be read like a file, as if somebody held the copy.
+            fs::remove_file(&copy).expect("remove");
+            fs::create_dir(&copy).expect("hold");
+            let closed = damage(&saves, &folder, file);
+            assert!(!closed.has_a_way_out(), "{file:?}");
+            assert!(saves.open_without(&folder, &asked).is_err(), "{file:?}");
+            assert!(saves.use_older_copy(&folder, &asked).is_err(), "{file:?}");
+            assert!(copy.is_dir() && !path.exists(), "{file:?}");
+        }
     }
 
     #[test]
@@ -2447,5 +2867,123 @@ mod tests {
         assert!(write_chunks(dir.path(), &more).is_err());
         assert!(read_chunks(dir.path()).expect("read") == most);
         assert!(ChunkStore::decode(&more.encode()).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_that_another_program_holds_changes_nothing() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        let hold = |path: PathBuf| {
+            fs::OpenOptions::new()
+                .read(true)
+                .share_mode(FILE_SHARE_READ)
+                .open(path)
+                .expect("hold")
+        };
+        let (_guard, saves, folder, dir) = world_with_copies();
+        fs::write(dir.join(PLAYER_FILE), b"rubbish").expect("damage");
+        let asked = damage(&saves, &folder, WorldFile::Player);
+        let before = everything(&dir);
+        let held = hold(dir.join(PLAYER_FILE));
+        assert!(saves.use_older_copy(&folder, &asked).is_err());
+        assert!(everything(&dir) == before);
+        drop(held);
+
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(dir.join(old(PLAYER_FILE)))
+            .expect("hold");
+        let closed = damage(&saves, &folder, WorldFile::Player);
+        assert!(!closed.has_a_way_out(), "the copy may be good");
+        assert_eq!(
+            closed.no_way_out(),
+            "The player file is damaged: it cannot be read. Another program uses its older copy."
+        );
+        drop(held);
+
+        fs::remove_file(dir.join(CHUNK_FILE)).expect("remove");
+        let missing = damage(&saves, &folder, WorldFile::Chunks);
+        fs::write(dir.join(TILES_FILE), b"rubbish").expect("damage");
+        fs::write(dir.join(old(TILES_FILE)), b"rubbish").expect("damage");
+        let tiles = damage(&saves, &folder, WorldFile::Tiles);
+        let before = everything(&dir);
+        for (name, asked) in [(CHUNK_FILE, &missing), (TILES_FILE, &tiles)] {
+            let held = hold(dir.join(old(name)));
+            assert!(saves.open_without(&folder, asked).is_err(), "{name}");
+            assert!(everything(&dir) == before, "{name}");
+            drop(held);
+            saves.open_without(&folder, asked).expect("leave out");
+            fs::remove_file(dir.join(format!("{name}.damaged"))).expect("remove");
+            let _ = fs::remove_file(dir.join(format!("{name}.damaged-1")));
+            for (file, bytes) in &before {
+                fs::write(dir.join(file), bytes).expect("as before");
+            }
+        }
+
+        copy_at_closing(&dir);
+        saves.use_older_copy(&folder, &asked).expect("restore");
+        write_player(&dir, &player_with(2)).expect("player");
+        let held = hold(dir.join(old(PLAYER_FILE)));
+        copy_at_closing(&dir);
+        assert!(bytes(&dir, &old(PLAYER_FILE)) != bytes(&dir, PLAYER_FILE));
+        drop(held);
+        assert!(read_player(&dir).expect("player") == player_with(2));
+        assert!(!dir.join("player.json.old.tmp").exists());
+        copy_at_closing(&dir);
+        assert!(bytes(&dir, &old(PLAYER_FILE)) == bytes(&dir, PLAYER_FILE));
+    }
+
+    #[test]
+    fn the_question_says_what_is_damaged_and_what_gets_lost() {
+        let (_guard, saves, folder, dir) = world_with_copies();
+        let date = |_| "2027-01-01 14:03".to_string();
+        fs::write(dir.join(PLAYER_FILE), b"rubbish").expect("damage");
+        assert_eq!(
+            damage(&saves, &folder, WorldFile::Player).lines(date),
+            [
+                "The player file is damaged: it cannot be read.",
+                "Mako kept an older copy of it from 2027-01-01 14:03.",
+                "Your items, experience, bed and animals go back to that time.",
+                "The damaged file stays in the world's folder.",
+            ]
+        );
+        fs::remove_file(dir.join(CHUNK_FILE)).expect("remove");
+        let missing = damage(&saves, &folder, WorldFile::Chunks);
+        assert_eq!(
+            missing.lines(date),
+            [
+                "The chunk file is damaged: it is missing.",
+                "Mako kept an older copy of it from 2027-01-01 14:03.",
+                "All changes to the land go back to that time.",
+            ]
+        );
+        assert_eq!(
+            missing.without(),
+            Some("All changes to the land would be gone.")
+        );
+        fs::write(dir.join(TILES_FILE), b"rubbish").expect("damage");
+        for name in FILES {
+            let _ = fs::remove_file(dir.join(old(name)));
+        }
+        assert_eq!(
+            damage(&saves, &folder, WorldFile::Player).lines(date),
+            [
+                "The player file is damaged: it cannot be read.",
+                "There is no older copy.",
+                "Your items, experience, bed and all animals would be gone.",
+                "The damaged file stays in the world's folder.",
+            ]
+        );
+        assert_eq!(
+            damage(&saves, &folder, WorldFile::Tiles).lines(date)[2],
+            "All chests, furnaces, signs, the ender chest and command blocks would be empty."
+        );
+        fs::write(dir.join(CHUNK_FILE), b"rubbish").expect("damage");
+        assert_eq!(
+            damage(&saves, &folder, WorldFile::Chunks).no_way_out(),
+            "The chunk file is damaged: it is not a world chunk file. There is no older copy."
+        );
     }
 }

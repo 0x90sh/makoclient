@@ -1,14 +1,15 @@
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use mako_assets::Image;
 use mako_integrated_server::{
-    CLASSIC_FLAT, Difficulty, FLAT_PRESETS, FlatTerrain, GameMode, MAX_NAME_CHARS, SaveError,
-    Saves, WorldEntry, WorldSettings, WorldType, now_ms, random_seed, seed_from_text,
+    CLASSIC_FLAT, Damage, Difficulty, FLAT_PRESETS, FlatTerrain, GameMode, MAX_NAME_CHARS,
+    SaveError, Saves, WorldEntry, WorldSettings, WorldType, now_ms, random_seed, seed_from_text,
 };
 use mako_render::{Ui, rgb};
 use winit::keyboard::KeyCode;
 
+use crate::fitted::Fitted;
 use crate::font::BitmapFont;
 use crate::widgets::{self, BUTTON_H, FIELD_H, Field, List, Rect};
 use mako_inventory::text_edit::Clipboard;
@@ -20,8 +21,11 @@ const DARK_GRAY: u32 = 0x808080;
 const RED: u32 = 0xff5555;
 const WHITE: u32 = 0xffffff;
 const DOUBLE_CLICK: Duration = Duration::from_millis(400);
+const QUESTION_DELAY: Duration = Duration::from_millis(500);
 const ICON: f32 = 32.0;
 const TEXT_X: f32 = 35.0;
+const ROW_LINE: f32 = 11.0;
+const QUESTION_BUTTONS: f32 = 96.0;
 const MAX_PRESET_CHARS: usize = 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,6 +56,14 @@ enum Mode {
         folder: String,
         name: String,
     },
+    Damaged {
+        folder: String,
+        title: Fitted,
+        /// Since when the player sees it. Clicks for the list must not answer it.
+        shown: Option<Instant>,
+        ready: bool,
+        damage: Damage,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -73,6 +85,8 @@ enum Action {
     Customize,
     NextPreset,
     Confirm,
+    UseOlderCopy,
+    OpenWithoutIt,
 }
 
 struct Item {
@@ -152,6 +166,29 @@ impl WorldScreen {
         self.message = Some(message);
     }
 
+    pub fn ask_about_damage(&mut self, folder: &str, damage: Damage) {
+        self.refresh_to(folder);
+        self.message = None;
+        let name = self
+            .selected_entry()
+            .and_then(|entry| entry.meta.as_ref().ok())
+            .map_or(folder, |meta| &meta.name);
+        self.mode = Mode::Damaged {
+            title: Fitted::from("'").may_cut(name).keep("' is damaged"),
+            shown: None,
+            ready: false,
+            folder: folder.to_string(),
+            damage,
+        };
+    }
+
+    #[cfg(test)]
+    pub fn question_was_read(&mut self) {
+        if let Mode::Damaged { ready, .. } = &mut self.mode {
+            *ready = true;
+        }
+    }
+
     #[cfg(test)]
     pub fn button_rect(&self, size: (f32, f32), label: &str) -> Rect {
         self.items(size)
@@ -167,7 +204,10 @@ impl WorldScreen {
     }
 
     pub fn editing(&self) -> bool {
-        matches!(self.mode, Mode::Edit { .. } | Mode::Delete { .. })
+        matches!(
+            self.mode,
+            Mode::Edit { .. } | Mode::Delete { .. } | Mode::Damaged { .. }
+        )
     }
 
     pub fn refresh(&mut self) {
@@ -187,6 +227,11 @@ impl WorldScreen {
 
     fn playable(&self) -> bool {
         self.selected_entry().is_some_and(|e| e.meta.is_ok())
+    }
+
+    /// Play of a world with a damaged world file leads to the question about its older copy.
+    fn play_leads_somewhere(&self) -> bool {
+        self.playable() || self.selected_entry().is_some_and(|e| e.damage.is_some())
     }
 
     fn list(&self, (w, h): (f32, f32)) -> List {
@@ -246,7 +291,7 @@ impl WorldScreen {
                         h - 52.0,
                         150.0,
                         "Play Selected World".into(),
-                        self.playable(),
+                        self.play_leads_somewhere(),
                         Action::Play,
                     ),
                     item(
@@ -488,6 +533,44 @@ impl WorldScreen {
                     Action::Cancel,
                 ),
             ],
+            Mode::Damaged { damage, ready, .. } => {
+                let (older, without) = (damage.has_older_copy(), damage.without().is_some());
+                let mut items = Vec::with_capacity(3);
+                if older {
+                    items.push(item(
+                        cx - 155.0,
+                        h / 6.0 + QUESTION_BUTTONS,
+                        150.0,
+                        "Use Older Copy".into(),
+                        *ready,
+                        Action::UseOlderCopy,
+                    ));
+                }
+                if without {
+                    let (x, y) = if older {
+                        (-75.0, QUESTION_BUTTONS + 24.0)
+                    } else {
+                        (-155.0, QUESTION_BUTTONS)
+                    };
+                    items.push(item(
+                        cx + x,
+                        h / 6.0 + y,
+                        150.0,
+                        "Open Without It".into(),
+                        *ready,
+                        Action::OpenWithoutIt,
+                    ));
+                }
+                items.push(item(
+                    cx + 5.0,
+                    h / 6.0 + QUESTION_BUTTONS,
+                    150.0,
+                    "Cancel".into(),
+                    *ready,
+                    Action::Cancel,
+                ));
+                items
+            }
         }
     }
 
@@ -522,6 +605,9 @@ impl WorldScreen {
     }
 
     pub fn key(&mut self, code: KeyCode, text: Option<&str>, size: (f32, f32)) -> Option<Outcome> {
+        if matches!(self.mode, Mode::Damaged { ready: false, .. }) {
+            return None;
+        }
         match code {
             KeyCode::Escape => return self.act(Action::Cancel),
             KeyCode::Enter | KeyCode::NumpadEnter => {
@@ -647,6 +733,14 @@ impl WorldScreen {
             }
             (Action::Play, Mode::List) if playable => {
                 return self.selected_folder().map(|f| Outcome::Play(f.to_string()));
+            }
+            (Action::Play, Mode::List) => {
+                if let Some(entry) = self.selected_entry()
+                    && let Some(damage) = entry.damage.clone()
+                {
+                    let folder = entry.folder.clone();
+                    self.ask_about_damage(&folder, damage);
+                }
             }
             (Action::CreateNew, Mode::List) => {
                 self.message = None;
@@ -783,6 +877,23 @@ impl WorldScreen {
                     Err(error) => self.fail(&error),
                 }
             }
+            (
+                Action::UseOlderCopy | Action::OpenWithoutIt,
+                Mode::Damaged { folder, damage, .. },
+            ) => {
+                let result = if action == Action::UseOlderCopy {
+                    self.saves.use_older_copy(folder, damage)
+                } else {
+                    self.saves.open_without(folder, damage)
+                };
+                let folder = folder.clone();
+                self.mode = Mode::List;
+                self.refresh_to(&folder);
+                match result {
+                    Ok(()) => return Some(Outcome::Play(folder)),
+                    Err(error) => self.fail(&error),
+                }
+            }
             (Action::Confirm, Mode::Delete { folder, .. }) => {
                 let result = self.saves.delete(folder);
                 self.mode = Mode::List;
@@ -809,6 +920,10 @@ impl WorldScreen {
     pub fn draw(&mut self, ui: &mut Ui, font: &BitmapFont, now: Instant) {
         let size = ui.size();
         let (w, h) = size;
+        if let Mode::Damaged { shown, ready, .. } = &mut self.mode {
+            let shown = *shown.get_or_insert(now);
+            *ready = now.saturating_duration_since(shown) >= QUESTION_DELAY;
+        }
         let blink =
             (now.saturating_duration_since(self.started_at).as_millis() / 300).is_multiple_of(2);
         match &self.mode {
@@ -950,6 +1065,24 @@ impl WorldScreen {
                 );
                 font.draw_centered(ui, w / 2.0, h / 6.0 + 40.0, &shown, rgb(GRAY));
             }
+            Mode::Damaged { title, damage, .. } => {
+                widgets::background(ui);
+                let title = title.lines(1, w - 20.0, |text| font.rendered_width(ui, text));
+                let rows = question_rows(ui, font, damage, w);
+                let lost = damage.without().filter(|_| damage.has_older_copy());
+                let lost = lost.map_or_else(Vec::new, |lost| two_rows(ui, font, lost, w));
+                let first = first_row(rows.len());
+                let mut line = |y: f32, text: &str, color: u32| {
+                    font.draw_centered(ui, w / 2.0, h / 6.0 + y, text, rgb(color));
+                };
+                line(first - 20.0, &title[0], WHITE);
+                for (at, text) in rows.iter().enumerate() {
+                    line(first + ROW_LINE * at as f32, text, GRAY);
+                }
+                for (at, text) in lost.iter().enumerate() {
+                    line(146.0 + ROW_LINE * at as f32, text, GRAY);
+                }
+            }
         }
         for item in self.items(size) {
             widgets::button(ui, font, item.rect, &item.label, item.enabled, self.cursor);
@@ -1022,7 +1155,12 @@ fn draw_entry(ui: &mut Ui, font: &BitmapFont, entry: &WorldEntry, icon: Option<u
         Err(message) => {
             let title = fit(ui, font, &entry.folder, max);
             font.draw(ui, x, rect.y + 1.0, &title, rgb(WHITE));
-            font.draw(ui, x, rect.y + 12.0, "Cannot be opened", rgb(RED));
+            let state = if entry.damage.is_some() {
+                "Damaged, an older copy can be used"
+            } else {
+                "Cannot be opened"
+            };
+            font.draw(ui, x, rect.y + 12.0, state, rgb(RED));
             let line = fit(ui, font, &capital(message), max);
             font.draw(ui, x, rect.y + 23.0, &line, rgb(GRAY));
         }
@@ -1077,6 +1215,28 @@ fn mode_note(mode: GameMode) -> [&'static str; 2] {
     }
 }
 
+fn two_rows(ui: &mut Ui, font: &BitmapFont, text: &str, w: f32) -> Vec<String> {
+    Fitted::from(text).lines(2, w - 20.0, |text| font.rendered_width(ui, text))
+}
+
+fn question_rows(ui: &mut Ui, font: &BitmapFont, damage: &Damage, w: f32) -> Vec<String> {
+    let lines = damage.lines(local_time);
+    lines
+        .iter()
+        .flat_map(|line| two_rows(ui, font, line, w))
+        .collect()
+}
+
+/// More rows than four begin higher, so that they end above the buttons.
+fn first_row(rows: usize) -> f32 {
+    (QUESTION_BUTTONS - 4.0 - ROW_LINE * rows as f32).min(40.0)
+}
+
+fn local_time(time: SystemTime) -> String {
+    let since = time.duration_since(SystemTime::UNIX_EPOCH);
+    played(since.map_or(0, |since| since.as_millis() as i64))
+}
+
 fn played(ms: i64) -> String {
     jiff::Timestamp::from_millisecond(ms)
         .map(|stamp| {
@@ -1115,7 +1275,21 @@ mod tests {
         (dir, WorldScreen::new(saves))
     }
 
+    /// The widths of the real letters decide what fits. CI downloads the jar from Mojang.
+    fn game_font() -> Option<BitmapFont> {
+        let jar = mako_assets::MinecraftDir::locate().and_then(|dir| dir.version("1.8.9"));
+        let sheet = "assets/minecraft/textures/font/ascii.png";
+        match jar.and_then(|mut jar| mako_assets::decode_png(&jar.read(sheet)?)) {
+            Ok(image) => Some(BitmapFont::from_sheet(&image)),
+            Err(error) if std::env::var_os("CI").is_some() => {
+                panic!("CI has no 1.8.9 font: {error}")
+            }
+            Err(_) => None,
+        }
+    }
+
     fn press(screen: &mut WorldScreen, label: &str) -> Option<Outcome> {
+        screen.question_was_read();
         let item = screen
             .items(SIZE)
             .into_iter()
@@ -1513,6 +1687,42 @@ mod tests {
         screen.refresh();
         let mut ui = Ui::new();
         let font = BitmapFont::from_atlas(&[]);
+        let dir = screen.saves.dir("Draw").expect("dir");
+        let question = |file: &str, older: bool| {
+            let path = dir.join(file);
+            let good = std::fs::read(&path).ok();
+            let name = format!("{file}.old");
+            if older {
+                std::fs::write(dir.join(&name), good.as_deref().unwrap_or(b"{}")).expect("copy");
+            }
+            if !older || good.is_some() {
+                std::fs::write(&path, b"rubbish").expect("damage");
+            }
+            let error = match file {
+                "world.json" => mako_integrated_server::read_meta(&dir).map(drop),
+                _ => mako_integrated_server::read_player(&dir).map(drop),
+            }
+            .expect_err("damaged");
+            let damage = screen.saves.damage("Draw", &error).expect("a question");
+            std::fs::remove_file(dir.join(name)).ok();
+            match good {
+                Some(good) => std::fs::write(&path, good).expect("repair"),
+                None => drop(std::fs::remove_file(&path)),
+            }
+            Mode::Damaged {
+                folder: "Draw".into(),
+                title: "'Draw' is damaged".into(),
+                shown: None,
+                ready: false,
+                damage,
+            }
+        };
+        let damaged = [
+            ("world.json", true),
+            ("player.json", true),
+            ("player.json", false),
+        ]
+        .map(|(file, older)| question(file, older));
         let modes = [
             Mode::List,
             Mode::Create {
@@ -1559,10 +1769,194 @@ mod tests {
                 name: "Draw".into(),
             },
         ];
+        let buttons = [
+            &["Use Older Copy", "Cancel"][..],
+            &["Use Older Copy", "Open Without It", "Cancel"],
+            &["Open Without It", "Cancel"],
+        ];
+        for (mode, buttons) in damaged.into_iter().zip(buttons) {
+            screen.mode = mode;
+            let shown: Vec<_> = screen.items(SIZE).into_iter().map(|i| i.label).collect();
+            assert_eq!(shown, buttons);
+            let now = Instant::now();
+            for after in [0, 499, 500] {
+                screen.key(KeyCode::Escape, None, SIZE);
+                assert!(matches!(screen.mode, Mode::Damaged { .. }), "{after}");
+                ui.begin(854, 480, 2.0);
+                screen.draw(&mut ui, &font, now + Duration::from_millis(after));
+            }
+            assert_eq!(screen.key(KeyCode::Enter, None, SIZE), None);
+            assert!(matches!(screen.mode, Mode::Damaged { .. }));
+            screen.key(KeyCode::Escape, None, SIZE);
+            assert!(matches!(screen.mode, Mode::List));
+        }
         for mode in modes {
             screen.mode = mode;
             ui.begin(854, 480, 2.0);
             screen.draw(&mut ui, &font, Instant::now());
         }
+    }
+
+    #[test]
+    fn three_clicks_on_one_spot_of_the_list_do_not_answer_the_question() {
+        let (_guard, mut screen) = screen();
+        for name in ["A", "B", "C", "Broken"] {
+            screen
+                .saves
+                .create(name, 1, GameMode::Survival, 10)
+                .expect("create");
+        }
+        let dir = screen.saves.dir("Broken").expect("dir");
+        let good = std::fs::read(dir.join("world.json")).expect("read");
+        std::fs::write(dir.join("world.json.old"), &good).expect("write");
+        std::fs::write(dir.join("world.json"), "{ nope").expect("write");
+        screen.refresh();
+        let spot = (SIZE.0 / 2.0 - 100.0, SIZE.1 / 6.0 + QUESTION_BUTTONS + 10.0);
+        screen.set_cursor(spot.0, spot.1);
+        for _ in 0..2 {
+            assert_eq!(screen.click(SIZE), None);
+        }
+        assert!(matches!(screen.mode, Mode::Damaged { .. }));
+        let button = screen.button_rect(SIZE, "Use Older Copy");
+        assert!(button.contains(spot), "the test clicks beside the button");
+        assert_eq!(screen.click(SIZE), None);
+        assert!(matches!(screen.mode, Mode::Damaged { .. }));
+        assert!(!dir.join("world.json.damaged").exists());
+        screen.question_was_read();
+        assert_eq!(screen.click(SIZE), Some(Outcome::Play("Broken".into())));
+    }
+
+    #[test]
+    fn every_question_fits_in_the_smallest_window() {
+        use mako_integrated_server as server;
+        let Some(font) = game_font() else { return };
+        let mut ui = Ui::new();
+        ui.begin(640, 480, 2.0);
+        let (w, h) = ui.size();
+        let (_guard, screen) = screen();
+        for file in ["world.json", "player.json", "tiles.json", "chunks.bin"] {
+            let (folder, _) = screen
+                .saves
+                .create("Draw", 1, GameMode::Creative, 10)
+                .expect("create");
+            let dir = screen.saves.dir(&folder).expect("dir");
+            let player = server::PlayerData {
+                dead: true,
+                ..Default::default()
+            };
+            server::write_player(&dir, &player).expect("player");
+            let sign = server::SavedSign::default();
+            let tiles = server::SavedTiles {
+                signs: vec![sign],
+                ..Default::default()
+            };
+            server::write_tiles(&dir, &tiles).expect("tiles");
+            let mut store = server::ChunkStore::default();
+            let sections = Vec::new();
+            store.insert(0, 0, server::SavedChunk { sections });
+            server::write_chunks(&dir, &store).expect("chunks");
+            server::copy_at_closing(&dir);
+            let find = || {
+                let error = screen
+                    .saves
+                    .open(&folder)
+                    .and_then(|_| server::read_tiles(&dir))
+                    .and_then(|_| server::read_player(&dir))
+                    .expect_err("damaged");
+                screen.saves.damage(&folder, &error).expect("a question")
+            };
+            std::fs::remove_file(dir.join(file)).expect("remove");
+            let missing = find();
+            std::fs::write(dir.join(file), b"rubbish").expect("damage");
+            let damaged = find();
+            std::fs::remove_file(dir.join(format!("{file}.old"))).expect("remove");
+            for damage in [missing, damaged, find()] {
+                let rows = question_rows(&mut ui, &font, &damage, w);
+                assert_eq!(rows.join(" "), damage.lines(local_time).join(" "));
+                let first = first_row(rows.len());
+                assert!(first >= 24.0, "{rows:?}");
+                assert!(first + ROW_LINE * rows.len() as f32 <= QUESTION_BUTTONS);
+                let lost = damage.without().unwrap_or_default();
+                let below = two_rows(&mut ui, &font, lost, w);
+                assert_eq!(below.join(" "), lost);
+                assert!(h / 6.0 + 146.0 + ROW_LINE * below.len() as f32 <= h);
+            }
+        }
+    }
+
+    #[test]
+    fn the_question_names_the_world_and_a_long_name_leaves_the_words_after_it() {
+        use mako_integrated_server as server;
+        let Some(font) = game_font() else { return };
+        let (_guard, mut screen) = screen();
+        let long = "W".repeat(MAX_NAME_CHARS);
+        let mut ui = Ui::new();
+        ui.begin(640, 480, 2.0);
+        for name in ["Hills", &long] {
+            let (folder, _) = screen
+                .saves
+                .create(name, 1, GameMode::Survival, 10)
+                .expect("create");
+            let dir = screen.saves.dir(&folder).expect("dir");
+            screen
+                .saves
+                .edit(
+                    &folder,
+                    &name.replace("Hills", "Dunes"),
+                    GameMode::Survival.into(),
+                )
+                .expect("rename");
+            std::fs::write(dir.join("player.json"), "{ nope").expect("write");
+            let error = server::read_player(&dir).expect_err("damaged");
+            let damage = screen.saves.damage(&folder, &error).expect("a question");
+            screen.ask_about_damage(&folder, damage.clone());
+            let shown = |screen: &WorldScreen, ui: &mut Ui| {
+                let Mode::Damaged { title, .. } = &screen.mode else {
+                    panic!("expected the question");
+                };
+                title.lines(1, 300.0, |text| font.rendered_width(ui, text))[0].clone()
+            };
+            let title = shown(&screen, &mut ui);
+            if name == "Hills" {
+                assert_eq!(title, "'Dunes' is damaged");
+                std::fs::write(dir.join("world.json"), "{ nope").expect("write");
+                screen.ask_about_damage(&folder, damage);
+                assert_eq!(shown(&screen, &mut ui), "'Hills' is damaged");
+            } else {
+                assert!(title.starts_with("'WWW"), "{title}");
+                assert!(title.ends_with("' is damaged"), "{title}");
+            }
+            assert!(font.rendered_width(&mut ui, &title) <= 300.0, "{title}");
+        }
+    }
+
+    #[test]
+    fn a_world_whose_world_file_is_damaged_can_go_back_to_the_older_copy() {
+        let (_guard, mut screen) = screen();
+        let (folder, _) = screen
+            .saves
+            .create("Broken", 1, GameMode::Survival, 10)
+            .expect("create");
+        let dir = screen.saves.dir(&folder).expect("dir");
+        let good = std::fs::read(dir.join("world.json")).expect("read");
+        std::fs::write(dir.join("world.json.old"), &good).expect("write");
+        std::fs::write(dir.join("world.json"), "{ nope").expect("write");
+        screen.refresh();
+        screen.key(KeyCode::ArrowDown, None, SIZE);
+        assert_eq!(press(&mut screen, "Play Selected World"), None);
+        assert_eq!(
+            std::fs::read(dir.join("world.json")).expect("read"),
+            b"{ nope",
+            "nothing changes before the player agrees"
+        );
+        assert_eq!(
+            press(&mut screen, "Use Older Copy"),
+            Some(Outcome::Play(folder))
+        );
+        assert_eq!(std::fs::read(dir.join("world.json")).expect("read"), good);
+        assert_eq!(
+            std::fs::read(dir.join("world.json.damaged")).expect("the damaged file is kept"),
+            b"{ nope"
+        );
     }
 }

@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use mako_assets::{Image, MinecraftDir};
 use mako_auth::channel::{AccountInfo, AddProgress, MAX_LISTED_ACCOUNTS};
-use mako_integrated_server::Saves;
+use mako_integrated_server::{Damage, Saves};
 use mako_mods::{ButtonStyle, MAX_SERVERS, MAX_SERVERS_FILE_BYTES};
 use mako_protocol::ProtocolVersion;
 use mako_render::{McFont, Renderer, Ui, Weight, rgb, rgba};
@@ -1233,6 +1233,19 @@ impl Menu {
         self.worlds.is_some()
     }
 
+    /// Clicks a button of the world screen, if it shows one with this label.
+    #[cfg(test)]
+    pub fn click_world_button(&mut self, label: &str) -> Option<Option<MenuEvent>> {
+        let size = (427.0, 240.0);
+        self.worlds.as_mut()?.question_was_read();
+        let rect = self.worlds.as_ref()?.button_rect(size, label);
+        if rect.w <= 0.0 {
+            return None;
+        }
+        self.set_cursor(rect.x + 2.0, rect.y + 2.0);
+        Some(self.click(size, &Arc::new(Translations::default())))
+    }
+
     pub fn close_worlds(&mut self) {
         self.worlds = None;
     }
@@ -1240,6 +1253,15 @@ impl Menu {
     pub fn refresh_worlds(&mut self) {
         if let Some(worlds) = &mut self.worlds {
             worlds.refresh();
+        }
+    }
+
+    pub fn ask_about_damage(&mut self, folder: &str, damage: Damage) {
+        if self.worlds.is_none() {
+            self.open_worlds();
+        }
+        if let Some(worlds) = &mut self.worlds {
+            worlds.ask_about_damage(folder, damage);
         }
     }
 
