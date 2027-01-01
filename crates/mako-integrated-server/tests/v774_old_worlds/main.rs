@@ -28,8 +28,8 @@ use std::path::{Path, PathBuf};
 
 use mako_integrated_server::GameMode;
 use mako_integrated_server::v774::{
-    FlatBlocks, GENERATORS, LocalServer, SavesV774, ServerConfig, TerrainWorld, WorldTypeV774,
-    read_chunks,
+    FlatBlocks, GENERATORS, LocalServer, Makes, SavesV774, ServerConfig, Stages, TerrainWorld,
+    WorldTypeV774, read_chunks,
 };
 use mako_world_v774::Dimension;
 use serde_json::{Value, json};
@@ -605,4 +605,75 @@ fn a_world_of_unfinished_terrain_needs_the_switch() {
         (&meta["format"], &meta["generator"]),
         (&json!(4), &json!(4))
     );
+}
+
+/// Proposal: a stage has to show in the made-up files, or they cannot tell where it leaks to.
+#[test]
+fn review_a_stage_that_is_on_shows() {
+    if std::env::var("MAKO_MUTANT").as_deref() != Ok("1") {
+        return;
+    }
+    let blocks = game::blocks();
+    let temp = tempfile::tempdir().unwrap();
+    let files = land::files(temp.path());
+    let surface = Stages {
+        surface: 1,
+        ..Stages::default()
+    };
+    let [off, on] = [Stages::default(), surface].map(|stages| {
+        let makes = Makes::Vanilla(stages);
+        let world = TerrainWorld::made_by(makes, Dimension::OVERWORLD, &blocks, Some(&files), 774);
+        let mut world = world.unwrap();
+        let mut land = HASH_START;
+        for cell in 0..384 * 256 {
+            let state = world
+                .block(cell & 15, (cell >> 8) - 64, cell >> 4 & 15)
+                .unwrap();
+            land = hash(land, &state.to_le_bytes());
+        }
+        land
+    });
+    assert!(
+        off != on,
+        "the stage surface does not show in the files of land.rs"
+    );
+}
+
+#[test]
+fn review_wrong_changes() {
+    let exe = std::env::current_exe().unwrap();
+    let asked = [
+        "a_generator_makes_the_land_it_always_made",
+        "each_known_generator_makes_its_own_land",
+        "worlds_of_older_versions_stay_as_they_are",
+        "a_world_of_unfinished_terrain_needs_the_switch",
+        "a_new_world_of_each_kind_opens",
+        "review_a_stage_that_is_on_shows",
+    ];
+    for mutant in 0..=12 {
+        let mut red = Vec::new();
+        for test in asked {
+            let mut run = std::process::Command::new(&exe);
+            run.args([test, "--exact"])
+                .env("MAKO_MUTANT", mutant.to_string());
+            if !run.output().unwrap().status.success() {
+                red.push(test);
+            }
+        }
+        println!("MUTANT {mutant}: red {red:?}");
+    }
+    panic!("only to show the table");
+}
+
+#[test]
+fn review_where_the_third_spawns() {
+    let blocks = game::blocks();
+    let temp = tempfile::tempdir().unwrap();
+    let files = land::files(temp.path());
+    for seed in [774, -7_489_375_462_958_107_353] {
+        let makes = Makes::Vanilla(Stages::default());
+        let world = TerrainWorld::made_by(makes, Dimension::OVERWORLD, &blocks, Some(&files), seed);
+        println!("SPAWN {seed}: {:?}", world.unwrap().spawn_block());
+    }
+    panic!("only to show the places");
 }

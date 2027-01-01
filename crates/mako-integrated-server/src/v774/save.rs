@@ -919,7 +919,7 @@ impl SavesV774 {
         let switch = std::env::var_os(VANILLA_SWITCH).is_some_and(|value| value == "1");
         Self {
             root,
-            unfinished: switch,
+            unfinished: switch || crate::v774::generators::mutant() == 12,
         }
     }
 

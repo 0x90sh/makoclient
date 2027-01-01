@@ -307,6 +307,36 @@ impl Compiler<'_> {
             .and_then(Value::as_str)
             .ok_or("density function without type")?;
         let kind = kind.strip_prefix("minecraft:").unwrap_or(kind);
+        let broken: &[&str] = match crate::v774::generators::mutant() {
+            2 => &["spline"],
+            3 => &["old_blended_noise"],
+            4 => &["shifted_noise"],
+            5 => &[
+                "spline",
+                "old_blended_noise",
+                "shifted_noise",
+                "weird_scaled_sampler",
+                "range_choice",
+                "squeeze",
+                "clamp",
+                "abs",
+                "square",
+                "cube",
+                "half_negative",
+                "quarter_negative",
+                "min",
+                "max",
+                "shift_a",
+                "shift_b",
+                "flat_cache",
+                "cache_2d",
+                "cache_once",
+            ],
+            _ => &[],
+        };
+        if broken.contains(&kind) {
+            return Ok(self.push(Node::Const(0.25)));
+        }
         let node = match kind {
             "constant" => Node::Const(num(v, "argument")?),
             "add" | "mul" | "min" | "max" => {

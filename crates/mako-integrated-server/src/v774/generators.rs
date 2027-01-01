@@ -13,6 +13,15 @@
 
 use crate::save::SaveError;
 
+/// Review only: which wrong change this run tries.
+pub fn mutant() -> u32 {
+    static MUTANT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *MUTANT.get_or_init(|| {
+        let text = std::env::var("MAKO_MUTANT").unwrap_or_default();
+        text.parse().unwrap_or(0)
+    })
+}
+
 /// The steps after shape and biomes. 0 is off, 1 the first version of a step.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Stages {

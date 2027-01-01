@@ -77,6 +77,9 @@ impl BiomeSource {
                     .ok_or_else(|| format!("router without {key}"))?,
             );
         }
+        if crate::v774::generators::mutant() == 6 {
+            json.swap(2, 3);
+        }
         let noise = s.get("noise").ok_or("noise settings without noise")?;
         let int = |k: &str| {
             noise

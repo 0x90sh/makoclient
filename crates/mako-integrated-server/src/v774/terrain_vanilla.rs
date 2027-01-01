@@ -26,6 +26,7 @@ pub(super) struct Vanilla {
     hashed_seed: i64,
     spawn: OnceLock<(i32, i32, i32)>,
     buffers: Mutex<Vec<u8>>,
+    leak: bool,
 }
 
 fn state(registry: &BlockRegistry, name: &str) -> Result<BlockState, String> {
@@ -43,10 +44,15 @@ impl Vanilla {
         seed: i64,
         stages: Stages,
     ) -> Result<Self, String> {
-        if let Some(stage) = stages.missing() {
+        // A stage that runs whenever the files have its settings, whatever the row says.
+        let leaks = crate::v774::generators::mutant() == 1;
+        if let Some(stage) = stages.missing()
+            && !leaks
+        {
             return Err(format!("the stage {stage} is not built"));
         }
         let data = WorldgenData::from_jar(&files.jar)?;
+        let leak = leaks && data.noise_settings[SETTINGS].get("surface_rule").is_some();
         let report = std::fs::read_to_string(&files.biome_parameters)
             .map_err(|error| format!("{}: {error}", files.biome_parameters.display()))?;
         let table = BiomeTable::from_report(&report)?;
@@ -80,11 +86,12 @@ impl Vanilla {
             hashed_seed: zoom_seed(seed),
             spawn: OnceLock::new(),
             buffers: Mutex::new(Vec::new()),
+            leak,
         })
     }
 
     pub(super) fn hashed_seed(&self) -> i64 {
-        self.hashed_seed
+        self.hashed_seed + i64::from(crate::v774::generators::mutant() == 8)
     }
 
     pub(super) fn generate(&self, cx: i32, cz: i32) -> Vec<Section> {
@@ -100,6 +107,9 @@ impl Vanilla {
             .map(|section| {
                 for (cell, &class) in cells.iter_mut().zip(section) {
                     *cell = self.states[usize::from(class & 3)];
+                    if self.leak && class == 1 {
+                        *cell = self.states[2];
+                    }
                 }
                 Section::from_states(&cells)
             })
@@ -114,6 +124,10 @@ impl Vanilla {
         let mut found = vec![0u16; self.biomes.sections() * 64];
         self.biomes
             .fill_chunk(&mut self.biomes.new_eval(), cx, cz, &mut found);
+        if crate::v774::generators::mutant() == 7 {
+            found.rotate_left(1024);
+            found.reverse();
+        }
         found.into_iter().map(|biome| self.id(biome)).collect()
     }
 
@@ -141,10 +155,20 @@ impl Vanilla {
             (y >= self.shape.sea_level).then_some((cx * 16 + 8, y + 1, cz * 16 + 8))
         };
         for ring in 0..=SPAWN_RINGS {
+            if ring == 0 && crate::v774::generators::mutant() == 11 {
+                continue;
+            }
             let r = ring * SPAWN_STEP;
             for i in -ring..=ring {
                 let d = i * SPAWN_STEP;
-                for (cx, cz) in [(d, -r), (d, r), (-r, d), (r, d)] {
+                let mut places = [(d, -r), (d, r), (-r, d), (r, d)];
+                if crate::v774::generators::mutant() == 10 {
+                    places.reverse();
+                }
+                if crate::v774::generators::mutant() == 9 {
+                    places = places.map(|(x, z)| (x * 2, z * 2));
+                }
+                for (cx, cz) in places {
                     if let Some(found) = dry(cx, cz) {
                         return found;
                     }
