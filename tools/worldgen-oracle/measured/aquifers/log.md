@@ -426,3 +426,24 @@ have helped there**: the chain for the named generators, "the same square for x,
 of its own, and testing the float constants. Nobody can prove the contrary, so whoever decides about the provenance should know it.
 Nearly all results equal the entries of the first list. Different or more exact than remembered: constants -0.225 and 0.9 as float, the
 order of the columns, the y window, ties, lava for centres under -54, and that the borders 0.4 / 0.8 are the lines at u = 1.
+
+## 2027-01-01 23:27 Decisions after the first report
+
+The provenance (see the late entries above) is accepted as it is and is told openly everywhere: much was known beforehand, a list went
+into the log before the first probe, four things were logged late, memory may have helped to choose which kind of rule was scanned. From now on
+an idea goes into the log when it comes up, before the next probe. Tables of the real server leave git: only their hashes stay there
+(`tables.sha256`); the tables are in `sources-aquifers/tables/`. The old history with the tables is the local branch keep/aquifers-full.
+
+## 2027-01-01 23:27 FROM MEMORY, NOT USED: barriers (written before the first barrier probe)
+
+What comes to mind about the barriers, as completely as possible:
+- The three nearest centres take part; a fourth is only for starting fluid ticks.
+- Weight of a pair: 1 - (d2^2 - d1^2) / 25, nothing when it is 0 or less.
+- Strength of a pair: nothing when the levels are equal; 2 when one is lava and the other water. Else with j = difference of the levels,
+  mid = their mean, t = y + 0.5 - mid, r = j / 2 - |t|: over the middle r / 1.5 when r > 0, else r / 2.5; under the middle (3 + r) / 3 when over 0, else
+  (3 + r) / 10. The barrier entry is added when the value lies in -2..2. All times 2.
+- Order: density > 0 is stone at once; where the world itself has lava, lava at once, no barrier. Pair 1-2 first: density + weight * strength > 0 is stone.
+  Then weight12 * weight13 * strength13, then weight12 * weight23 * strength23, each again added to the density and compared with 0.
+- A water block with lava of the world right under it (y - 1) stays water without a barrier test.
+- The level of an empty centre counts as a very low number.
+None of this is tried first. The search tables below are made without it, and the kinds of rules are listed before each search.
