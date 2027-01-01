@@ -241,14 +241,19 @@ impl Session {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use mako_protocol::packet::{Packet, packet_id};
     use mako_protocol::v774::metadata::EntityDataValue;
     use mako_protocol::v774::metadata::clientbound::SetEntityData;
     use mako_protocol::v774::play::clientbound::SetHealth;
+    use mako_protocol::v774::slot::Slot;
+    use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry};
 
     use super::super::{Phase, PlayerMode, ServerConfig};
     use super::*;
     use crate::v774::effects::FOREVER;
+    use crate::v774::world::{FlatBlocks, ServerWorld};
 
     fn told<P: Packet>(payloads: &[Vec<u8>]) -> Vec<P> {
         let of_kind = |payload: &&Vec<u8>| packet_id(payload).ok() == Some(P::ID);
@@ -372,6 +377,48 @@ mod tests {
         let healths: Vec<f32> = healths.iter().map(|told| told.health).collect();
         assert_eq!(healths, [11.0, 12.0, 13.0]);
         assert_eq!(session.effects.len(), 0);
+    }
+
+    /// The body refuses the lava, so there is nothing for armour to soften.
+    #[test]
+    fn armour_does_not_wear_in_lava_under_fire_resistance() {
+        const CHEST: usize = 6;
+        let blocks = br#"{"minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:lava": {"states": [{"id": 1, "default": true, "properties": {"level": "0"}}]}}"#;
+        let items = br#"{"minecraft:air": {}, "minecraft:iron_chestplate": {"components": {
+            "minecraft:max_stack_size": 1, "minecraft:max_damage": 240, "minecraft:damage": 0,
+            "minecraft:equippable": {"slot": "chest"}}}}"#;
+        let blocks = Arc::new(BlockRegistry::from_blocks_report(blocks).unwrap());
+        let items = Arc::new(ItemRegistry::from_items_report(items).unwrap());
+        let mut world = ServerWorld::flat(Dimension::OVERWORLD, FlatBlocks::from_registry(&blocks));
+        let mut session = Session::new(ServerConfig {
+            blocks,
+            items: items.clone(),
+            ..ServerConfig::default()
+        });
+        session.phase = Phase::Play;
+        session.mode = PlayerMode::Survival;
+        session.position = [0.5, 100.0, 0.5];
+        for y in 100..102 {
+            assert!(world.set_block(0, y, 0, 1));
+        }
+        let plate = items.index("minecraft:iron_chestplate").unwrap();
+        session.inventory.player_slots[CHEST] = Slot {
+            count: 1,
+            item_id: plate.into(),
+            ..Slot::empty()
+        };
+        let new = session.inventory.player_slots[CHEST].clone();
+        give(&mut session, Kind::FireResistance, 0, 1000);
+        for _ in 0..100 {
+            let out = &mut Output::default();
+            session.tell_body(out).unwrap();
+            session.tick(out).unwrap();
+            session.environment_tick(&mut world, false, out).unwrap();
+        }
+        assert!(session.vitals.fire > 0, "the player stands in lava");
+        assert_eq!(session.vitals.health, 20.0);
+        assert_eq!(session.inventory.player_slots[CHEST], new);
     }
 
     /// Scene `dead_waits` of run 53172094533.

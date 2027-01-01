@@ -339,11 +339,16 @@ impl Vitals {
         self.exhaustion += amount;
     }
 
+    /// Whether damage of this type is as if it never came. Not the same as a blow of which nothing is
+    /// left: that one landed, and armour that took all of it has worn. Ask before armour does.
+    pub fn refuses(&self, damage_type: i32) -> bool {
+        self.shield.fireproof && BURNS.contains(&damage_type)
+    }
+
     /// A blow of this damage type; `amount` is what is left after armour. Within the cooldown only
     /// what it has over the last one counts, then Resistance takes its share, then golden hearts.
     pub fn damage(&mut self, damage_type: i32, amount: f32) -> VitalsChange {
-        let harmless = self.shield.fireproof && BURNS.contains(&damage_type);
-        if self.dead || amount <= 0.0 || harmless {
+        if self.dead || amount <= 0.0 || self.refuses(damage_type) {
             return VitalsChange::NONE;
         }
         let fresh = self.invulnerable <= 0;
@@ -477,6 +482,12 @@ impl Vitals {
             let change = vitals.hazard(hazard, armour(hazard, amount));
             if change.damaged && out.damage.is_none() {
                 out.damage = Some((hazard, change));
+            }
+        };
+        // What the body refuses gets no further, so nothing in `hit` can count it.
+        let mut hit = |vitals: &mut Self, hazard: Hazard, amount: f32| {
+            if !vitals.refuses(hazard.damage_type()) {
+                hit(vitals, hazard, amount);
             }
         };
         if around.in_wall {
@@ -933,6 +944,29 @@ mod tests {
         }
         assert!(fireproof.fire > 0);
         assert_eq!((fireproof.health, fireproof.invulnerable), (MAX_HEALTH, 0));
+    }
+
+    /// Armour wears by what it is asked to soften.
+    #[test]
+    fn armour_is_not_asked_about_what_is_refused_but_about_what_it_takes_whole() {
+        let asked = std::cell::RefCell::new(Vec::new());
+        let armour = |hazard: Hazard, _: f32| {
+            asked.borrow_mut().push(hazard);
+            0.0
+        };
+        let around = Surroundings {
+            in_lava: true,
+            in_fire: true,
+            on_cactus: true,
+            ..Surroundings::default()
+        };
+        let mut vitals = Vitals::new();
+        vitals.environment(around, armour);
+        assert_eq!(asked.take(), [Hazard::Lava, Hazard::InFire, Hazard::Cactus]);
+        vitals.shield.fireproof = true;
+        vitals.fire = 200;
+        vitals.environment(around, armour);
+        assert_eq!(asked.take(), [Hazard::Cactus]);
     }
 
     #[test]
