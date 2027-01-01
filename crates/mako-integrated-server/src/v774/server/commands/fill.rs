@@ -10,7 +10,8 @@ use mako_world_v774::AIR;
 
 use super::super::State;
 use super::block::TypedBlock;
-use super::parse::{Fill, Instead, Shape};
+use super::parse::{Fill, Shape};
+use super::setblock::Instead;
 use super::{Answer, Source, refuse};
 use crate::v774::commands::tr;
 use crate::v774::session::{Output, Phase, SessionError};

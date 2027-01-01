@@ -2,12 +2,10 @@
 //! (`1.21.11-own-commands`).
 
 use mako_protocol::v774::nbt::Nbt;
-use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound as play_cb;
 use mako_protocol::v774::play::{
     COMMAND_NODE_ARGUMENT, COMMAND_NODE_LITERAL, COMMAND_NODE_ROOT, CommandNode, CommandProperties,
 };
-use mako_world_v774::AIR;
 
 mod block;
 mod entities;
@@ -20,13 +18,14 @@ mod mode;
 mod node;
 mod parse;
 mod place;
+mod setblock;
 mod teleport;
 mod time;
 mod who;
 mod words;
 
 use self::node::Node;
-use self::parse::{Command, Instead, parse, words};
+use self::parse::{Command, parse, words};
 use self::who::{Target, find};
 use self::words::{Parsed, Refusal, Words, refusal_lines};
 use super::State;
@@ -42,6 +41,7 @@ const GROUPS: &[&[Entry]] = &[
     info::ENTRIES,
     items::ENTRIES,
     mode::ENTRIES,
+    setblock::ENTRIES,
     teleport::ENTRIES,
     time::ENTRIES,
 ];
@@ -157,35 +157,6 @@ impl State {
         out: &mut Output,
     ) -> Result<Answer, SessionError> {
         match command {
-            Command::SetBlock(place, block, instead) => {
-                let at = self.resolve(source, place).map(|v| v.floor() as i32);
-                let pos = BlockPos {
-                    x: at[0],
-                    y: at[1],
-                    z: at[2],
-                };
-                let Some(before) = self.world.block(pos.x, pos.y, pos.z) else {
-                    return Ok(Err(refuse("argument.pos.outofworld", Vec::new())));
-                };
-                // `destroy` breaks even the very same block and puts it there again.
-                let changes = match instead {
-                    Instead::Replace => block.state != before,
-                    Instead::Destroy => true,
-                    Instead::Keep => block.state != before && before == AIR,
-                };
-                if !changes {
-                    return Ok(Err(refuse("commands.setblock.failed", Vec::new())));
-                }
-                if instead == Instead::Destroy {
-                    let held = self.empty(pos);
-                    if let Some(peer) = self.peers.get_mut(&source.player) {
-                        peer.session.break_open(before, held, pos, out)?;
-                    }
-                }
-                self.set_block(pos, block.state);
-                let with = at.map(Nbt::Int).to_vec();
-                one(tr("commands.setblock.success", with))
-            }
             Command::Fill(fill) => self.fill(source, &fill, out),
             Command::Say(text) => {
                 self.tell_everybody(Way::Say, &said(source, &text, out));

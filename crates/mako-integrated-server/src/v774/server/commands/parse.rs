@@ -8,19 +8,9 @@ use super::super::State;
 use super::block::TypedBlock;
 use super::node::{Node, argument, leaves, message, parser, players, word};
 use super::place::Place;
+use super::setblock::Instead;
 use super::who::Who;
 use super::words::{Parsed, Words, unknown_word, wrong};
-
-/// What `/setblock` does with the block that is there.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Instead {
-    /// It is gone, with what it holds.
-    Replace,
-    /// It breaks: it and what it holds drop.
-    Destroy,
-    /// It stays; only air is replaced.
-    Keep,
-}
 
 /// Which blocks of its box `/fill` sets.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -45,7 +35,6 @@ pub struct Fill {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
-    SetBlock(Place, TypedBlock, Instead),
     Fill(Fill),
     Say(String),
     Me(String),
@@ -74,17 +63,6 @@ pub fn parse(typed: &str, state: &State, full_rights: bool) -> Parsed<Command> {
         }
         _ if !full_rights => return Err(wrong("command.unknown.command", Vec::new(), 0)),
         "say" => return Ok(Command::Say(words.rest()?.into())),
-        "setblock" => {
-            let place = words.place(true)?;
-            let block = words.block(&state.config.blocks)?;
-            let instead = match words.take() {
-                None | Some((_, "replace" | "strict")) => Instead::Replace,
-                Some((_, "destroy")) => Instead::Destroy,
-                Some((_, "keep")) => Instead::Keep,
-                Some((at, _)) => return unknown_word(at),
-            };
-            Command::SetBlock(place, block, instead)
-        }
         "fill" => Command::Fill(fill(&mut words, state)?),
         _ => return Err(wrong("command.unknown.command", Vec::new(), 0)),
     };
@@ -150,23 +128,6 @@ pub(super) fn words(full_rights: bool) -> Vec<Node> {
         vec![corner("from", corner("to", block))]
     };
     list.extend([
-        word(
-            "setblock",
-            false,
-            vec![argument(
-                "pos",
-                parser::BLOCK_POS,
-                P::None,
-                false,
-                vec![argument(
-                    "block",
-                    parser::BLOCK_STATE,
-                    P::None,
-                    true,
-                    leaves(&["destroy", "keep", "replace", "strict"]),
-                )],
-            )],
-        ),
         word("fill", false, fill()),
         word("say", false, vec![message("message")]),
     ]);
