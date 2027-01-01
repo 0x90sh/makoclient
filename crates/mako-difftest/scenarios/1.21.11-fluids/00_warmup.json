@@ -1,0 +1,18 @@
+{
+ "name": "warmup",
+ "loose": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "settle": 80,
+ "blocks": [
+  {"from": [-4, 3, 6], "to": [4, 7, 14], "state": "minecraft:air"},
+  {"from": [-6, 3, -6], "to": [6, 3, 6], "state": "minecraft:stone"}
+ ],
+ "block_log": {
+  "box": [-2, 3, 8, 2, 5, 12],
+  "ticks": 20,
+  "at": [
+   {"tick": 5, "commands": ["setblock 0 4 10 minecraft:stone"]}
+  ]
+ },
+ "steps": [{"ticks": 25, "keys": ""}]
+}

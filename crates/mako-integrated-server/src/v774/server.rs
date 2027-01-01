@@ -26,6 +26,8 @@ mod block_tests;
 mod chat_tests;
 mod farm;
 #[cfg(test)]
+mod fluid_tests;
+#[cfg(test)]
 mod hostile_tests;
 mod lids;
 mod line;

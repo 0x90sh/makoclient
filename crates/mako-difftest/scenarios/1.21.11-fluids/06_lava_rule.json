@@ -1,0 +1,31 @@
+{
+ "name": "lava_rule",
+ "loose": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "settle": 80,
+ "blocks": [
+  {"from": [-22, 2, 10], "to": [22, 6, 17], "state": "minecraft:air"},
+  {"from": [-6, 3, -6], "to": [6, 3, 6], "state": "minecraft:stone"},
+  {"from": [-20, 2, 12], "to": [20, 4, 15], "state": "minecraft:stone"},
+  {"from": [-19, 4, 13], "to": [-17, 4, 13], "state": "minecraft:air"},
+  {"from": [-18, 3, 13], "to": [-18, 3, 13], "state": "minecraft:stone"},
+  {"from": [-14, 4, 13], "to": [-12, 4, 13], "state": "minecraft:air"},
+  {"from": [-13, 3, 13], "to": [-13, 3, 13], "state": "minecraft:water"},
+  {"from": [-9, 4, 13], "to": [-7, 4, 13], "state": "minecraft:air"},
+  {"from": [-8, 3, 13], "to": [-8, 3, 13], "state": "minecraft:lava"},
+  {"from": [-4, 4, 13], "to": [-2, 4, 13], "state": "minecraft:air"},
+  {"from": [-3, 3, 13], "to": [-3, 3, 13], "state": "minecraft:air"}
+ ],
+ "block_log": {
+  "box": [-20, 2, 12, 20, 4, 15],
+  "ticks": 260,
+  "at": [
+   {"tick": 5, "commands": ["setblock -19 4 13 minecraft:lava", "setblock -17 4 13 minecraft:lava", "setblock -14 4 13 minecraft:lava", "setblock -12 4 13 minecraft:lava", "setblock -9 4 13 minecraft:lava", "setblock -7 4 13 minecraft:lava", "setblock -4 4 13 minecraft:lava", "setblock -2 4 13 minecraft:lava"]},
+   {"tick": 10, "commands": ["gamerule lava_source_conversion true"]},
+   {"tick": 60, "commands": ["setblock -18 4 13 minecraft:air", "setblock -13 4 13 minecraft:air", "setblock -8 4 13 minecraft:air", "setblock -3 4 13 minecraft:air"]},
+   {"tick": 150, "commands": ["gamerule lava_source_conversion false"]},
+   {"tick": 151, "commands": ["setblock -18 4 13 minecraft:air", "setblock -13 4 13 minecraft:air", "setblock -8 4 13 minecraft:air", "setblock -3 4 13 minecraft:air"]}
+  ]
+ },
+ "steps": [{"ticks": 265, "keys": ""}]
+}
