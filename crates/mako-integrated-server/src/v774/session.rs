@@ -5133,17 +5133,20 @@ mod tests {
                 ..click.clone()
             },
         );
-        assert!(
-            slot_updates(&out).is_empty(),
-            "a stale state id is not applied"
+        assert!(slot_updates(&out).is_empty());
+        let content = inventory_content(&out);
+        assert_eq!(content.state_id, 2);
+        assert_eq!(
+            (content.items[36].count, content.carried_item.count),
+            (33, 31),
+            "a click with an old state id is played and answered with everything"
         );
-        inventory_content(&out);
 
         let out = feed(
             &mut session,
             &mut world,
             &ContainerClick {
-                state_id: 1,
+                state_id: 2,
                 button: CLICK_LEFT,
                 ..click.clone()
             },
@@ -5157,7 +5160,7 @@ mod tests {
             &mut session,
             &mut world,
             &ContainerClick {
-                state_id: 2,
+                state_id: 3,
                 slot: 40,
                 ..click.clone()
             },
@@ -5168,7 +5171,7 @@ mod tests {
             &mut session,
             &mut world,
             &ContainerClick {
-                state_id: 2,
+                state_id: 3,
                 slot: 4,
                 ..click.clone()
             },
@@ -5182,7 +5185,7 @@ mod tests {
             &mut session,
             &mut world,
             &ContainerClick {
-                state_id: 2,
+                state_id: 3,
                 container_id: 3,
                 ..click.clone()
             },
@@ -5193,7 +5196,7 @@ mod tests {
             &mut session,
             &mut world,
             &ContainerClick {
-                state_id: 2,
+                state_id: 3,
                 mode: 9,
                 ..click.clone()
             },
@@ -5780,7 +5783,7 @@ mod tests {
     }
 
     #[test]
-    fn menu_clicks_for_another_container_or_state_are_not_applied() {
+    fn a_menu_click_is_applied_with_an_old_state_but_not_for_another_container() {
         let (mut session, mut world) = crafting_session();
         let log = item(&session, "minecraft:oak_log");
         session.inventory.player_slots[36] = stack(log, 4);
@@ -5814,8 +5817,11 @@ mod tests {
             },
         );
         assert!(slot_updates(&out).is_empty());
-        assert_eq!(inventory_content(&out).container_id, id);
-        assert!(session.inventory().cursor.is_empty());
+        let content = inventory_content(&out);
+        assert_eq!((content.container_id, content.state_id), (id, state_id + 1));
+        assert!(content.items[37].is_empty());
+        assert_eq!(content.carried_item, stack(log, 4));
+        assert_eq!(session.inventory().cursor, stack(log, 4));
     }
 
     #[test]
@@ -5911,11 +5917,10 @@ mod tests {
             cursor: None,
         };
         let out = feed(&mut first, &mut world, &stale);
-        assert_eq!(
-            inventory_content(&out).items[4],
-            stack(planks, 20),
-            "stale clicks only resync"
-        );
+        let content = inventory_content(&out);
+        assert!(content.items[4].is_empty(), "stale clicks are played too");
+        assert_eq!(content.carried_item, stack(planks, 20));
+        chest_click(&mut first, &mut world, 4, MODE_PICKUP);
 
         feed(
             &mut first,
