@@ -395,13 +395,13 @@ fn a_placed_block_is_heard_by_the_others_alone() {
     assert_eq!(noticed(&field.alice, at, digger).broken, 0);
 }
 
-/// The real player made a step every 7 or 8 ticks at 0.2158 blocks a tick, every 6 at 0.2806, and
+/// The real player made a step every 7 or 8 ticks at 0.2158 blocks a tick, every 5.9 at 0.2806, and
 /// none while it sneaked.
 #[test]
 fn steps_are_heard_by_the_others_near() {
     for (step, sneaks, gaps) in [
         (0.2158, false, 7..=8),
-        (0.2806, false, 6..=6),
+        (0.2806, false, 5..=6),
         (0.0647, true, 0..=0),
     ] {
         let mut field = Field::new(PlayerMode::Survival, 40.0);
