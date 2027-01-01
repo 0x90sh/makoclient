@@ -626,6 +626,11 @@ def enchant(*pairs):
     return "{ench:[" + ",".join(f"{{id:{i}s,lvl:{l}s}}" for i, l in pairs) + "]}" if pairs else ""
 
 
+def lasting(tag):
+    """The tag of a tool that never breaks: a diamond tool is gone after 1,562 uses, and the rest would be done by hand."""
+    return tag.replace("{", "{Unbreakable:1,", 1) if tag else "{Unbreakable:1}"
+
+
 def suit(material, *enchants):
     """A whole suit; enchants: a dict from place (0 head to 3 feet) to enchantments, or one list for all."""
     items = ARMOUR[material]
@@ -991,7 +996,7 @@ def part_armour(server, out, pairs=10):
                 start = min((t for t, on in flags if on), default=None)
                 end = max((t for t, on in flags if not on), default=None)
                 healths = [e for e in r["victim"] if e["kind"] == "health"]
-                found.append({"seconds": end - start if start and end else None, "health": [[round(e["at"] - healths[0]["at"], 2), round(e["health"], 3)] for e in healths]})
+                found.append({"wear": r["wear"], "seconds": end - start if start and end else None, "health": [[round(e["at"] - healths[0]["at"], 2), round(e["health"], 3)] for e in healths]})
             burning[f"{label}, Fire Aspect {level}"] = found
     save("burning", burning)
 
@@ -1178,11 +1183,11 @@ def part_looting(server, out, samples=2000, animals=("Pig", "Cow", "Sheep", "Chi
                 mob, level = jobs.pop()
             bot.fence()
             server.send(f"clear {bot.name}")
-            server.give(bot.name, "slot.hotbar.0", 276, 1, 0, enchant((21, level), (16, 100)) if level else enchant((16, 100)))
+            server.give(bot.name, "slot.hotbar.0", 276, 1, 0, lasting(enchant((21, level), (16, 100)) if level else enchant((16, 100))))
             bot.hold(0)
             extra = ',Color:0b' if mob == "Sheep" else ',Type:0' if mob == "EntityHorse" else ''
             kills = Counter()
-            total = 0
+            total = idle = 0
             while total < samples:
                 bot.fence()
                 bot.take()
@@ -1199,6 +1204,9 @@ def part_looting(server, out, samples=2000, animals=("Pig", "Cow", "Sheep", "Chi
                 dead = {e["id"] for e in events if e["kind"] == "status" and e["status"] == 3}
                 left = {i: [] for i in ids if i in dead}
                 if not left:
+                    idle += 1
+                    if idle > 20:
+                        raise SystemExit(f"{mob} {level}: nothing dies")
                     continue
                 where = {e["id"]: e["pos"] for e in events if e["kind"] == "object" and e["object"] == 2}
                 for e in events:
@@ -1246,7 +1254,7 @@ class Digger:
     def tool(self, item, *enchants):
         self.server.send(f"clear {self.bot.name}")
         if item:
-            self.server.give(self.bot.name, "slot.hotbar.0", item, 1, 0, enchant(*enchants) if enchants else "")
+            self.server.give(self.bot.name, "slot.hotbar.0", item, 1, 0, lasting(enchant(*enchants)))
         self.bot.hold(0)
 
     def dig(self, cells, slow=False):
@@ -1340,7 +1348,7 @@ def run_all(work, n):
 
 FORTUNE = [
     (1, 0, 278), (13, 0, 277), (16, 0, 278), (18, 0, 279), (18, 1, 279), (18, 3, 279), (161, 0, 279), (161, 1, 279), (21, 0, 278), (30, 0, 276), (31, 1, 279), (31, 2, 279),
-    (47, 0, 279), (56, 0, 278), (73, 0, 278), (74, 0, 278), (78, 2, 277), (80, 0, 277), (82, 0, 277), (83, 0, 279), (89, 0, 278), (99, 0, 279), (100, 0, 279), (103, 0, 279),
+    (47, 0, 279), (56, 0, 278), (73, 0, 278), (74, 0, 278), (78, 2, 277), (80, 0, 277), (82, 0, 277), (89, 0, 278), (99, 0, 279), (100, 0, 279), (103, 0, 279),
     (129, 0, 278), (153, 0, 278), (169, 0, 278), (175, 2, 279), (106, 1, 279), (12, 0, 277),
 ]
 CROPS = [(59, 0), (59, 7), (141, 0), (141, 7), (142, 0), (142, 7), (104, 0), (104, 7), (105, 7), (115, 0), (115, 2), (115, 3)]
@@ -1355,8 +1363,7 @@ def part_fortune(server, out, samples=2000):
     lock = threading.Lock()
     jobs = [(n, m, tool, level) for n, m, tool in FORTUNE + [(n, m, 279) for n, m in CROPS] for level in range(4)]
     jobs += [(127, m, 279, level) for m in (0, 8) for level in range(4)]
-    jobs += [(18, 0, 0, 0), (31, 1, 0, 0), (103, 0, 0, 0), (59, 7, 0, 0)]
-    jobs.reverse()
+        jobs.reverse()
 
     def work(number):
         d = Digger(server, number)
