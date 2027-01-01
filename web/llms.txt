@@ -1,6 +1,6 @@
 # Mako Client
 
-> Mako Client is a free, open-source Minecraft 1.8.9 PvP client written in Rust. It is built for Minecraft: Java Edition, written from scratch with its own engine (no Java, no JVM). It targets Minecraft 1.8.9 first and runs on Windows and Linux. It has 66 built-in mods, no cheats, and every feature can be turned off by servers.
+> Mako Client is a free, open-source Minecraft 1.8.9 and 1.21.11 PvP client written in Rust. It is built for Minecraft: Java Edition, written from scratch with its own engine (no Java, no JVM). It runs on Windows and Linux. It has 66 built-in mods in 1.8.9, no cheats, and every feature can be turned off by servers.
 
 ## Key facts
 
