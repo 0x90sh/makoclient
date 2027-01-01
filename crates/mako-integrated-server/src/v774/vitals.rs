@@ -178,6 +178,8 @@ impl std::ops::BitOrAssign for VitalsChange {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Vitals {
     pub health: f32,
+    /// Golden hearts, in points.
+    pub absorption: f32,
     pub food: i32,
     pub saturation: f32,
     pub exhaustion: f32,
@@ -200,6 +202,7 @@ impl Vitals {
     pub fn new() -> Self {
         Self {
             health: MAX_HEALTH,
+            absorption: 0.0,
             food: MAX_FOOD,
             saturation: DEFAULT_SATURATION,
             exhaustion: 0.0,
@@ -218,6 +221,7 @@ impl Vitals {
     pub fn from_saved(saved: &SavedVitalsV774, dead: bool) -> Self {
         Self {
             health: saved.health,
+            absorption: 0.0,
             food: saved.food as i32,
             saturation: saved.saturation,
             exhaustion: saved.exhaustion,

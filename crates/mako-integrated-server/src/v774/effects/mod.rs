@@ -1,0 +1,351 @@
+//! Status effects of somebody: which ones, how they stack and how their time goes by. What they do
+//! and who hears of them is not here (`session/effects.rs`).
+//!
+//! The rules are those of the real server, measured with the scenes of
+//! `mako-difftest/traces/1.21.11-own-effects` (runs 53169258267 and 53172094533).
+
+mod kinds;
+mod potions;
+
+pub use kinds::{Kind, Look};
+pub use potions::effects_of;
+
+/// The time of an effect that never ends.
+pub const FOREVER: i32 = -1;
+/// Our limit, the game's is not known.
+pub const MAX_HIDDEN: usize = 8;
+
+const AMBIENT: u8 = 0x01;
+const PARTICLES: u8 = 0x02;
+const ICON: u8 = 0x04;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Effect {
+    pub kind: Kind,
+    /// 0 is level I.
+    pub amplifier: u8,
+    /// Ticks, or [`FOREVER`].
+    pub left: i32,
+    pub ambient: bool,
+    pub show_particles: bool,
+    pub show_icon: bool,
+    /// One of the same kind that comes up when this one ends.
+    pub hidden: Option<Box<Effect>>,
+}
+
+/// What became of an effect that was given.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Given {
+    New,
+    Changed,
+    /// It waits below a stronger one.
+    Hidden,
+    Nothing,
+}
+
+/// What a tick did to an effect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Passed {
+    GoesOn,
+    /// It ended, and the one below it has taken its place.
+    Uncovered,
+    Ended,
+}
+
+impl Effect {
+    pub fn new(kind: Kind, amplifier: u8, left: i32) -> Self {
+        Self {
+            kind,
+            amplifier,
+            left,
+            ambient: false,
+            show_particles: true,
+            show_icon: true,
+            hidden: None,
+        }
+    }
+
+    /// As in Update Mob Effect.
+    pub fn flags(&self) -> u8 {
+        let flag = |on: bool, flag: u8| if on { flag } else { 0 };
+        flag(self.ambient, AMBIENT)
+            | flag(self.show_particles, PARTICLES)
+            | flag(self.show_icon, ICON)
+    }
+
+    fn outlasts(&self, other: &Self) -> bool {
+        other.left != FOREVER && (self.left == FOREVER || self.left > other.left)
+    }
+
+    fn meet(&mut self, new: Self) -> Given {
+        let (ambient, particles, icon) = (new.ambient, new.show_particles, new.show_icon);
+        let mut given = Given::Nothing;
+        if new.amplifier > self.amplifier {
+            if self.outlasts(&new) {
+                self.hidden = Some(Box::new(self.clone()));
+            }
+            self.amplifier = new.amplifier;
+            self.left = new.left;
+            given = Given::Changed;
+        } else if new.outlasts(self) {
+            if new.amplifier == self.amplifier {
+                self.left = new.left;
+                given = Given::Changed;
+            } else {
+                given = Given::Hidden;
+                match &mut self.hidden {
+                    Some(hidden) => {
+                        hidden.meet(new);
+                    }
+                    None => self.hidden = Some(Box::new(new)),
+                }
+            }
+        }
+        if self.ambient != ambient && (given == Given::Changed || !ambient) {
+            self.ambient = ambient;
+            given = Given::Changed;
+        }
+        if (self.show_particles, self.show_icon) != (particles, icon) {
+            (self.show_particles, self.show_icon) = (particles, icon);
+            given = Given::Changed;
+        }
+        given
+    }
+
+    fn forget_below(&mut self, depth: usize) {
+        match &mut self.hidden {
+            Some(hidden) if depth > 0 => hidden.forget_below(depth - 1),
+            hidden => *hidden = None,
+        }
+    }
+
+    fn pass(&mut self) -> Passed {
+        if let Some(hidden) = &mut self.hidden
+            && hidden.pass() == Passed::Ended
+        {
+            self.hidden = None;
+        }
+        if self.left == FOREVER {
+            return Passed::GoesOn;
+        }
+        self.left -= 1;
+        if self.left > 0 {
+            return Passed::GoesOn;
+        }
+        match self.hidden.take() {
+            Some(next) => {
+                *self = *next;
+                Passed::Uncovered
+            }
+            None => Passed::Ended,
+        }
+    }
+}
+
+/// The effects of one player or mob.
+#[derive(Debug, Default)]
+pub struct Active {
+    /// By number, one of each kind.
+    list: Vec<Effect>,
+    /// Ambient effects only, or none that is seen. It stays when the last effect goes.
+    ambient: bool,
+    /// Grows with every change that others can see; never 0 after the first one.
+    version: u32,
+}
+
+impl Active {
+    pub fn len(&self) -> usize {
+        self.list.len()
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &Effect> {
+        self.list.iter()
+    }
+
+    pub fn get(&self, kind: Kind) -> Option<&Effect> {
+        self.list.iter().find(|effect| effect.kind == kind)
+    }
+
+    pub fn has(&self, kind: Kind) -> bool {
+        self.get(kind).is_some()
+    }
+
+    pub fn ambient(&self) -> bool {
+        self.ambient
+    }
+
+    /// 0 while nothing is to be seen.
+    pub fn visible(&self) -> u32 {
+        let seen = self.list.iter().any(|effect| effect.show_particles);
+        if seen { self.version } else { 0 }
+    }
+
+    /// The most golden hearts somebody can have, in points.
+    pub fn max_absorption(&self) -> f32 {
+        let effect = self.get(Kind::Absorption);
+        effect.map_or(0.0, |effect| absorption(effect.amplifier))
+    }
+
+    fn changed(&mut self) {
+        self.version = self.version.wrapping_add(1).max(1);
+        if !self.list.is_empty() {
+            let plain = |effect: &Effect| effect.show_particles && !effect.ambient;
+            self.ambient = !self.list.iter().any(plain);
+        }
+    }
+
+    pub fn give(&mut self, new: Effect) -> Given {
+        let found = self.list.binary_search_by_key(&new.kind, |old| old.kind);
+        let given = match found {
+            Ok(at) => {
+                let given = self.list[at].meet(new);
+                self.list[at].forget_below(MAX_HIDDEN);
+                given
+            }
+            Err(at) => {
+                self.list.insert(at, new);
+                self.list[at].forget_below(MAX_HIDDEN);
+                Given::New
+            }
+        };
+        if matches!(given, Given::New | Given::Changed) {
+            self.changed();
+        }
+        given
+    }
+
+    /// A tick goes by for the effect at this place.
+    pub fn pass(&mut self, at: usize) -> Option<(Kind, Passed)> {
+        let effect = self.list.get_mut(at)?;
+        let (kind, passed) = (effect.kind, effect.pass());
+        if passed == Passed::Ended {
+            self.list.remove(at);
+        }
+        if passed != Passed::GoesOn {
+            self.changed();
+        }
+        Some((kind, passed))
+    }
+
+    /// Takes the last one with all that is hidden below it.
+    pub fn pop(&mut self) -> Option<Kind> {
+        let kind = self.list.pop()?.kind;
+        self.changed();
+        Some(kind)
+    }
+
+    /// For a new life.
+    pub fn reset(&mut self) {
+        self.list.clear();
+        self.changed();
+        self.ambient = false;
+    }
+}
+
+/// The points of golden hearts that Absorption of this strength gives.
+pub fn absorption(amplifier: u8) -> f32 {
+    4.0 * (f32::from(amplifier) + 1.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use mako_protocol::v774::slot::{
+        DataComponent, EffectDetails, PotionContents, PotionEffect, Slot,
+    };
+
+    use super::*;
+
+    fn depth(effect: &Effect) -> usize {
+        let below = effect.hidden.as_ref();
+        below.map_or(0, |hidden| 1 + depth(hidden))
+    }
+
+    #[test]
+    fn the_numbers_are_those_of_the_game() {
+        for id in 0..40 {
+            let kind = Kind::from_id(id).expect("a kind");
+            assert_eq!(kind.id(), id);
+        }
+        assert_eq!(Kind::BreathOfTheNautilus.id(), 39);
+        assert_eq!([-1, 40].map(Kind::from_id), [None, None]);
+    }
+
+    #[test]
+    fn what_waits_below_counts_down_and_is_forgotten_when_its_time_is_up() {
+        let mut active = Active::default();
+        active.give(Effect::new(Kind::Speed, 0, 5));
+        active.give(Effect::new(Kind::Speed, 1, 3));
+        active.give(Effect::new(Kind::Speed, 1, FOREVER));
+        for _ in 0..10 {
+            assert_eq!(active.pass(0), Some((Kind::Speed, Passed::GoesOn)));
+        }
+        let speed = active.get(Kind::Speed).expect("speed");
+        assert_eq!((speed.left, depth(speed)), (FOREVER, 0));
+    }
+
+    #[test]
+    fn no_more_than_eight_wait_below_another() {
+        let mut active = Active::default();
+        for strength in 0..=255 {
+            let left = 10_000 - i32::from(strength);
+            active.give(Effect::new(Kind::Haste, strength, left));
+        }
+        let haste = active.get(Kind::Haste).expect("haste");
+        assert_eq!((haste.amplifier, depth(haste)), (255, MAX_HIDDEN));
+    }
+
+    /// A guest in Creative sends the stacks it makes, with any numbers in them.
+    #[test]
+    fn absurd_potions_are_cut_to_size() {
+        let custom = |id: i32, amplifier: i32, duration: i32| PotionEffect {
+            id,
+            details: EffectDetails {
+                amplifier,
+                duration,
+                ambient: false,
+                show_particles: true,
+                show_icon: true,
+                hidden_effect: None,
+            },
+        };
+        let potion = |potion_id, custom_effects, scale| Slot {
+            count: 1,
+            item_id: 1,
+            added: vec![
+                DataComponent::PotionContents(Box::new(PotionContents {
+                    potion_id,
+                    custom_color: None,
+                    custom_effects,
+                    custom_name: None,
+                })),
+                DataComponent::PotionDurationScale(scale),
+            ],
+            removed: Vec::new(),
+        };
+        let wild = vec![
+            custom(-1, 0, 100),
+            custom(40, 0, 100),
+            custom(0, -7, i32::MAX),
+            custom(1, i32::MAX, FOREVER),
+            custom(2, 0, 0),
+            custom(3, 0, i32::MIN),
+        ];
+        let given = effects_of(&potion(Some(-5), wild.clone(), 1.0));
+        let given: Vec<_> = given
+            .iter()
+            .map(|effect| (effect.kind, effect.amplifier, effect.left))
+            .collect();
+        let speed = (Kind::Speed, 0, i32::MAX);
+        assert_eq!(given, [speed, (Kind::Slowness, 255, FOREVER)]);
+        for scale in [f32::NAN, f32::NEG_INFINITY, -1.0, 0.0] {
+            let left = effects_of(&potion(Some(13), wild.clone(), scale));
+            assert!(left.iter().all(|effect| effect.left == FOREVER), "{scale}");
+        }
+        // Scene `eat_potion_scaled`: a quarter of the time of swiftness.
+        let swift = effects_of(&potion(Some(13), Vec::new(), 0.25));
+        assert_eq!(swift, [Effect::new(Kind::Speed, 0, 900)]);
+        let many = (0..5000).map(|time| custom(0, 0, time + 1)).collect();
+        assert_eq!(effects_of(&potion(None, many, 1.0)).len(), 256);
+        assert!(effects_of(&Slot::empty()).is_empty());
+    }
+}

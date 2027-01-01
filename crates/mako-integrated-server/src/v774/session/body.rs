@@ -11,6 +11,7 @@ use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::slot::Slot;
 
 use super::{Output, PlayerMode, Session, SessionError};
+use crate::v774::effects::Kind;
 use crate::v774::environment::{touches_water, water_above};
 use crate::v774::mobs;
 use crate::v774::world::ServerWorld;
@@ -18,15 +19,19 @@ use crate::v774::world::ServerWorld;
 const DATA_FLAGS: u8 = 0;
 const DATA_POSE: u8 = 6;
 const DATA_HEALTH: u8 = 9;
+const DATA_PARTICLES: u8 = 10;
+const DATA_AMBIENT: u8 = 11;
 const DATA_SLEEPING_POS: u8 = 14;
 const DATA_MAIN_HAND: u8 = 15;
 const DATA_SKIN_PARTS: u8 = 16;
+const DATA_ABSORPTION: u8 = 17;
 
 const BURNING: u8 = 0x01;
 const SNEAKING: u8 = 0x02;
 const SPRINTING: u8 = 0x08;
 const SWIMMING: u8 = 0x10;
 const INVISIBLE: u8 = 0x20;
+const GLOWING: u8 = 0x40;
 const GLIDING: u8 = 0x80;
 
 /// The hat among the parts of a skin (Wiki: "Java Edition protocol/Packets", Client Information).
@@ -71,6 +76,10 @@ pub struct Shown {
     health: f32,
     bed: Option<BlockPos>,
     looks: Looks,
+    /// Which list of particles the effects give (`Active::visible`).
+    effects: u32,
+    ambient: bool,
+    absorption: f32,
 }
 
 impl Shown {
@@ -84,6 +93,9 @@ impl Shown {
             skin_parts: 0,
             left_handed: false,
         },
+        effects: 0,
+        ambient: false,
+        absorption: 0.0,
     };
 
     fn entries(&self, before: &Self) -> Vec<EntityDataEntry> {
@@ -100,10 +112,15 @@ impl Shown {
         let pose = EntityDataValue::Pose(self.pose.id());
         add(self.pose != before.pose, DATA_POSE, pose);
         add(self.health != before.health, DATA_HEALTH, health);
+        let ambient = EntityDataValue::Boolean(self.ambient);
+        add(self.ambient != before.ambient, DATA_AMBIENT, ambient);
         add(self.bed != before.bed, DATA_SLEEPING_POS, bed);
         add(now.left_handed != old.left_handed, DATA_MAIN_HAND, hand);
         let skin = byte(now.skin_parts);
         add(now.skin_parts != old.skin_parts, DATA_SKIN_PARTS, skin);
+        let absorption = EntityDataValue::Float(self.absorption);
+        let golden = self.absorption != before.absorption;
+        add(golden, DATA_ABSORPTION, absorption);
         entries
     }
 }
@@ -143,7 +160,11 @@ impl Session {
             | flag(self.sneaking, SNEAKING)
             | flag(self.sprinting, SPRINTING)
             | flag(self.body.swimming, SWIMMING)
-            | flag(self.is_spectator(), INVISIBLE)
+            | flag(
+                self.is_spectator() || self.effects.has(Kind::Invisibility),
+                INVISIBLE,
+            )
+            | flag(self.effects.has(Kind::Glowing), GLOWING)
             | flag(self.body.gliding, GLIDING)
     }
 
@@ -159,14 +180,32 @@ impl Session {
             health: self.vitals.health,
             bed,
             looks: self.looks,
+            effects: if self.is_spectator() {
+                0
+            } else {
+                self.effects.visible()
+            },
+            ambient: self.effects.ambient(),
+            absorption: self.vitals.absorption,
         }
+    }
+
+    fn entries(&self, now: &Shown, before: &Shown) -> Vec<EntityDataEntry> {
+        let mut entries = now.entries(before);
+        if now.effects != before.effects {
+            entries.push(EntityDataEntry {
+                index: DATA_PARTICLES,
+                value: EntityDataValue::Particles(self.effect_particles()),
+            });
+        }
+        entries
     }
 
     /// All of the entity data of the body, for somebody who hears of this player for the first time.
     pub fn whole_body(&self) -> SetEntityData {
         SetEntityData {
             entity_id: self.entity_id,
-            entries: self.shown().entries(&Shown::NOTHING),
+            entries: self.entries(&self.shown(), &Shown::NOTHING),
         }
     }
 
@@ -182,7 +221,7 @@ impl Session {
     /// Tells everybody, the player too, what changed about the body.
     pub fn tell_body(&mut self, out: &mut Output) -> Result<(), SessionError> {
         let now = self.shown();
-        let entries = now.entries(&self.body.told);
+        let entries = self.entries(&now, &self.body.told);
         if entries.is_empty() {
             return Ok(());
         }
