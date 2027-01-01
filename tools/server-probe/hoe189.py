@@ -1410,6 +1410,15 @@ def part_fortune(server, out, samples=2000):
 
 # ---------------------------------------------------------------- maps
 
+def ground(n):
+    """What a block needs below it."""
+    if n in (6, 31, 37, 38, 39, 40, 175):
+        return "grass"
+    if n in (59, 104, 105, 141, 142):
+        return "farmland 7"
+    return {115: "soul_sand", 81: "sand", 32: "sand", 111: "water"}.get(n, "stone")
+
+
 def part_maps(server, out):
     """Which colour every block has on a map, how heights and depths shade it, and how fast it fills."""
     y = Yard(server)
@@ -1444,29 +1453,31 @@ def part_maps(server, out):
     s.send(f"tp Probe {cx} 60 {cz}")
     time.sleep(6)
     for x in range(x0, x0 + 128, 32):
-        s.send(f"fill {x} 3 {z0 - 1} {x + 31} 3 {z0 + 127} stone")
+        s.send(f"fill {x} 3 {z0} {x + 31} 3 {z0 + 127} stone")
     patches = {}
     states = [(n, m) for n in range(1, 198) for m in range(16) if n not in (8, 9, 10, 11, 34, 36, 90, 119)]
     bot.fence(4)
     bot.take()
     # Which states exist: the block packet gives back what was really put.
     exists = []
-    for at in range(0, len(states), 50):
-        part = states[at : at + 50]
-        s.send(f"fill {cx - 10} 70 {cz - 10} {cx + 10} 71 {cz + 10} air")
+    for at in range(0, len(states), 40):
+        part = states[at : at + 40]
+        s.send(f"fill {cx - 20} 69 {cz - 10} {cx + 20} 71 {cz + 10} air")
         bot.fence()
         bot.take()
         for i, (n, m) in enumerate(part):
-            s.send(f"setblock {cx - 10 + i % 20} 70 {cz - 10 + i // 20} {lib.BLOCKS[n]} {m}")
+            # Two apart: cactus and water do not stand beside others.
+            s.send(f"setblock {cx - 20 + 2 * (i % 20)} 69 {cz - 10 + 2 * (i // 20)} {ground(n)}")
+            s.send(f"setblock {cx - 20 + 2 * (i % 20)} 70 {cz - 10 + 2 * (i // 20)} {lib.BLOCKS[n]} {m}")
         bot.fence(3)
         seen = {}
         for e in bot.take():
             if e["kind"] == "block":
                 seen.setdefault(tuple(e["pos"]), []).append((e["id"], e["meta"]))
         for i, state in enumerate(part):
-            if state in seen.get((cx - 10 + i % 20, 70, cz - 10 + i // 20), []):
+            if state in seen.get((cx - 20 + 2 * (i % 20), 70, cz - 10 + 2 * (i // 20)), [])[-1:]:
                 exists.append(state)
-    s.send(f"fill {cx - 10} 70 {cz - 10} {cx + 10} 71 {cz + 10} air")
+    s.send(f"fill {cx - 20} 69 {cz - 10} {cx + 20} 71 {cz + 10} air")
     s.send("kill @e[type=!Player]")
     result["states"] = len(exists)
     print("maps states", len(exists), flush=True)
@@ -1484,10 +1495,15 @@ def part_maps(server, out):
     for at in range(0, len(exists), 32 * 31):
         part = exists[at : at + 32 * 31]
         for x in range(x0, x0 + 128, 32):
-            s.send(f"fill {x} 4 {z0 - 1} {x + 31} 7 {z0 + 127} air")
+            s.send(f"fill {x} 4 {z0} {x + 31} 7 {z0 + 127} air")
         for i, (n, m) in enumerate(part):
             x, z = x0 + 4 * (i % 32), z0 + 4 * (i // 32)
-            s.send(f"fill {x} 4 {z} {x + 3} 4 {z + 3} {lib.BLOCKS[n]} {m}")
+            s.send(f"fill {x} 3 {z} {x + 3} 3 {z + 3} {ground(n)}")
+            if n == 81:
+                s.send(f"setblock {x + 1} 4 {z + 1} cactus {m}")
+                s.send(f"setblock {x + 1} 4 {z + 3} cactus {m}")
+            else:
+                s.send(f"fill {x} 4 {z} {x + 3} 4 {z + 3} {lib.BLOCKS[n]} {m}")
         bot.fence(4)
         # The server walks over the columns of a map; give it time for all of them, twice.
         fill_map(0, 30)
@@ -1497,7 +1513,7 @@ def part_maps(server, out):
             result["colours"][f"{n}:{m}"] = [data["colors"][(pz + dz) * 128 + px + 1] for dz in range(4)]
         lib.write(os.path.join(out, "maps.json"), result)
     for x in range(x0, x0 + 128, 32):
-        s.send(f"fill {x} 4 {z0 - 1} {x + 31} 7 {z0 + 127} air")
+        s.send(f"fill {x} 4 {z0} {x + 31} 7 {z0 + 127} air")
 
     # Steps: 16 columns with a step of h between two rows, water of depth d, and glass or plants over stone.
     lanes = []
