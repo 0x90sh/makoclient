@@ -393,3 +393,12 @@ P_i < cy + 4 and P_i + 8 < sea, the centre has the world's state at P_i + 8. Fir
 lava up to -54; else the default fluid up to the sea level. The lava entry is not asked.
 Whether "cy - P_0 > 20" also counts when no column is under the sea level cannot be seen without barriers (no block of such a centre can be wet).
 With it all twelve worlds of check2 and the three older seeds have 0 wrong. These seeds are used up now; the next check takes new ones.
+
+## 2027-01-01 22:56 Job exact2 (run 53204339441) and all earlier worlds again
+
+- Lines at d = 40: the value of -0.8 + u (0.4 - -0.8), 0.10000000000000009, is not over the border, the next double is; the same for -0.3 + u (0.8 - -0.3),
+  0.5250000000000001. So both lines are fixed to the last digit, with "value > border". (The three other ways left give the same doubles at every depth.)
+- Spread: 3 floor((x * 10) / 3) has 0 wrong of the nine values that can be seen; x / 0.3 and x * (10 / 3) two, 10 (x / 3) five.
+- `regress.py` with the complete rules: see `regress.txt`.
+Job check3 (run 53205183099; seeds 5577006791947779410, -8674665223082153551, 31; settings a to f, e with sea level -54 and surface -70 +- 60, f with sea level 230 and
+surface 220 +- 120) is opened now; the rules are not changed any more before it.
