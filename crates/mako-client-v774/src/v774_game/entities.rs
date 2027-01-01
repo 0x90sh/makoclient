@@ -18,7 +18,7 @@ pub(super) mod hanging;
 mod hats;
 pub mod head_icons;
 mod holders;
-pub(super) mod item_cells;
+pub(crate) mod item_cells;
 pub(crate) mod kinds;
 mod laid;
 mod leash;
@@ -600,16 +600,6 @@ pub fn projectile_textures() -> impl Iterator<Item = (u16, &'static str)> {
         .iter()
         .enumerate()
         .map(move |(i, path)| (start + i as u16, *path))
-}
-
-/// The texture cell of the held item's private atlas.
-pub fn held_item_slot() -> u16 {
-    Area::MainHand.start()
-}
-
-/// The texture cell of the off hand's held item atlas.
-pub fn offhand_item_slot() -> u16 {
-    Area::OffHand.start()
 }
 
 /// The two animated fire strips, whose current frames the entity sheet and the screen
@@ -6244,8 +6234,6 @@ mod tests {
                 "skins",
                 (0..SKIN_CELLS).map(EntityTextures::ring_slot).collect(),
             ),
-            ("main hand", vec![held_item_slot()]),
-            ("off hand", vec![offhand_item_slot()]),
             (
                 "items",
                 run(dropped::item_ring_start(), item_cells::ITEM_CELLS),
@@ -6327,8 +6315,6 @@ mod tests {
         assert_eq!(slots.len(), usize::from(count));
         assert!(skin_ring_start() as usize + SKIN_RING_SLOTS <= usize::from(SHEET_SLOTS));
         assert!(skin_ring_start() > alex_slot());
-        assert!(held_item_slot() >= skin_ring_start() + SKIN_RING_SLOTS as u16);
-        assert!(usize::from(offhand_item_slot()) < usize::from(SHEET_SLOTS));
         assert!(plan.iter().any(|(_, path, _)| *path == ALEX_TEXTURE));
     }
 
@@ -8164,7 +8150,6 @@ mod tests {
             assert!(!dragon.contains(&cell));
             assert!(cell != end_crystal::crystal_slot() && cell != end_crystal::beam_slot());
             assert!(cell < trims::trim_start() || cell > end_crystal::beam_slot());
-            assert!(cell != held_item_slot() && cell != offhand_item_slot());
         }
     }
 

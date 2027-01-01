@@ -20,7 +20,7 @@ use super::kinds::ById;
 use super::mob_textures::{DISSOLVED, Textures};
 use super::visibility::Body;
 use super::{EntitiesV774Client, EntityScene, entity_in_water, holders};
-use crate::v774_game::sheet_pool::{DECORATION, Upload};
+use crate::v774_game::sheet_pool::{DECORATION, SheetPool, Upload};
 
 /// The name that lets the wool of a sheep go through all colours.
 const RAINBOW: &str = "jeb_";
@@ -532,6 +532,11 @@ impl EntitiesV774Client {
     /// Loads the textures of the mobs again, from the packs the game has now.
     pub fn forget_passive_textures(&mut self) {
         self.passive.forget_textures();
+    }
+
+    /// The part of the sheet where the hands pin their item textures.
+    pub fn hand_sheet(&mut self) -> &mut SheetPool {
+        &mut self.passive.textures.pool
     }
 
     pub fn drain_passive_uploads(&mut self) -> std::vec::Drain<'_, Upload> {
