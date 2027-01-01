@@ -80,6 +80,7 @@ impl World {
         let (folder, _) = saves
             .create("Thrown", 0, mode, WorldTypeV774::Flat, now_ms())
             .unwrap();
+        saves.set_commands(&folder, true).unwrap();
         Self {
             _temp: temp,
             saves,
@@ -112,7 +113,6 @@ impl World {
         let items = Arc::new(ItemRegistry::from_items_report(ITEMS).unwrap());
         let config = ServerConfig {
             view_distance: 4,
-            commands: true,
             blocks: blocks.clone(),
             items: items.clone(),
             ..ServerConfig::default()
@@ -330,11 +330,23 @@ impl Client {
             .map_or("?", |name| name.trim_start_matches("minecraft:"))
     }
 
+    /// The next entity of `kind` that appears within a block of `at`. Animals come by themselves.
+    pub fn appears_at(&self, kind: &str, at: [f64; 3]) -> SpawnEntity {
+        self.packet(SOON, |spawn: &SpawnEntity| {
+            self.kind_of(spawn) == kind && near(spawn, at)
+        })
+        .unwrap_or_else(|| panic!("no {kind} appears at {at:?}"))
+    }
+
     /// The next entity of `kind` that appears.
     pub fn appears(&self, kind: &str) -> SpawnEntity {
         self.packet(SOON, |spawn: &SpawnEntity| self.kind_of(spawn) == kind)
             .unwrap_or_else(|| panic!("no {kind} appears"))
     }
+}
+
+pub fn near(spawn: &SpawnEntity, at: [f64; 3]) -> bool {
+    (0..3).all(|axis| (spawn.position[axis] - at[axis]).abs() <= 1.0)
 }
 
 pub fn read<P: Packet>(payload: &[u8]) -> Option<P> {

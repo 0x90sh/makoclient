@@ -14,7 +14,7 @@ use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::play::clientbound::{SetHealth, SyncPosition};
 use mako_protocol::v774::slot::clientbound::Cooldown;
 
-use crate::own_world::{ALPHA, FLOOR, SOON, STONE, TICK, WAIT, alone, read, wall};
+use crate::own_world::{ALPHA, FLOOR, SOON, STONE, TICK, WAIT, alone, near, read, wall};
 use crate::recorded;
 
 const EYES: f32 = 1.62;
@@ -201,6 +201,7 @@ fn some_eggs_have_a_chick() {
     for payload in client.gather(Duration::from_secs(2)) {
         if let Some(spawn) = read::<SpawnEntity>(&payload)
             && client.kind_of(&spawn) == "chicken"
+            && near(&spawn, [0.5, f64::from(FLOOR), 0.5])
         {
             places.insert(spawn.entity_id);
         }

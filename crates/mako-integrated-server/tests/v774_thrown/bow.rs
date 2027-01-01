@@ -141,7 +141,9 @@ fn an_arrow_hurts_a_mob_in_its_way() {
     client.use_item(0.0, 12.0);
     std::thread::sleep(FULL);
     client.command("summon cow 0.5 -60 4.5");
-    let cow = client.appears("cow").entity_id;
+    let cow = client
+        .appears_at("cow", [0.5, f64::from(FLOOR), 4.5])
+        .entity_id;
     client.release();
     let arrow = client.appears("arrow").entity_id;
     let mut gone = false;
@@ -196,7 +198,9 @@ fn an_arrow_of_a_skeleton_stays_where_it_lands() {
     let (_world, server, client) = alone(&[]);
     client.command("time set midnight");
     client.command("summon skeleton 0.5 -60 9.5");
-    let skeleton = client.appears("skeleton").entity_id;
+    let skeleton = client
+        .appears_at("skeleton", [0.5, f64::from(FLOOR), 9.5])
+        .entity_id;
     let arrow = client.packet(WAIT, |spawn: &SpawnEntity| client.kind_of(spawn) == "arrow");
     let arrow = arrow.expect("the skeleton shoots");
     assert_eq!(arrow.data, skeleton);
