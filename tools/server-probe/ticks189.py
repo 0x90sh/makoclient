@@ -292,6 +292,7 @@ def play(lab, scenes, spacing=16, half=64, y=8):
         for i in range(depth):
             lab.run(*[put(add(at, b[0]), b[1], *b[2:]) for s, at in part if i < len(s.build) for b in s.build[i]], settle=8)
         lab.run("gamerule doTileDrops true", settle=3)
+        stands = {s.name: [[list(b[0]), *lab.bot.block(*add(at, b[0]))] for p in s.build for b in p] for s, at in part}
         begin, zero, marks = len(lab.bot.events), lab.bot.now, []
         depth = max(len(s.steps) for s, _ in part)
         for i in range(depth):
@@ -305,7 +306,7 @@ def play(lab, scenes, spacing=16, half=64, y=8):
             marks.append(lab.bot.now - zero)
         ids = {}
         for s, at in part:
-            out[s.name] = [[t, "step ends", i] for i, t in enumerate(marks)]
+            out[s.name] = [[0, "stands", stands[s.name]], *([t, "step ends", i] for i, t in enumerate(marks))]
         for e in lab.bot.events[begin:]:
             spot = None
             if e[1] in ("block", "action"):

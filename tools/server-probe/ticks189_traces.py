@@ -29,7 +29,7 @@ def scenes(folder, name, builds):
         events = answers[key]
         ends = [e[0] for e in events if e[1] == "step ends"][: len(build["steps"])]
         changes = [[e[0], next((i for i, end in enumerate(ends) if e[0] <= end), len(ends)), e[2], e[5], e[6]] for e in events if e[1] == "block"]
-        out[key] = {"build": build["build"], "steps": build["steps"], "ends": ends, "changes": [c for c in changes if c[1] < len(ends)]}
+        out[key] = {"build": build["build"], "steps": build["steps"], "stands": next((e[2] for e in events if e[1] == "stands"), []), "ends": ends, "changes": [c for c in changes if c[1] < len(ends)]}
     return out
 
 
