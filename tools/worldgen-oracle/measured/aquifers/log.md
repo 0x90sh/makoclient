@@ -68,3 +68,24 @@ The result is a table: which block at which height for which value.
 
 53182231582 cancelled (an empty server would have paused), 53183492363 failed (no numpy), 53185743101 has all worlds in
 one job and is slow; the same worlds are started again as four jobs, without any change to a probe.
+
+## 2027-01-01 21:04 R1, step 1: the chain at (0, 0, 0) (run 53185743101, world w1, ten names before the run ended)
+
+Draws of the block (0, 0, 0) in steps of 1/256 for the names mako:r0 .. mako:r9:
+107 76 97 74 26 214 169 174 55 184.
+Search: start = the seed or its long/int number 0..3; name's Java hash with or without "mako:"; joined by xor, plus, only
+the hash, or nothing; zero, one or two more generators (long or int, number 0..3); float number 0..3; also 1 - draw.
+**One chain fits all ten:** first long of Random(world seed), xor hash of "mako:r<i>"; first long of Random(that); the
+position (0, 0, 0) changes nothing; first float of Random(that). The gradient is true when the draw is the smaller one.
+Next: the table of h (48 bits) for 400 blocks, solved without a formula, supposing it is joined by xor. If it is joined
+by plus, no h will solve ten draws (chance 2^-32), so this also decides xor or plus.
+
+## 2027-01-01 21:14 R1, step 2: the table of h (`r1_h48.csv`), before any rule
+
+405 blocks, every one solved (so xor joins h to the seed). The last three or four bits of h are not fixed by ten draws;
+the column holds all numbers that fit. No rule has been tried yet.
+
+Plan for step 3, as written before the first run, in this order: (a) the spread of the first to fourth differences along
+each axis, which gives the degree of a polynomial without its numbers; (b) the numbers of that polynomial from
+differences over longer and longer distances, with the cut of 0 to 32 low bits as a result and not as an input;
+(c) where the axis leaves the polynomial (32 bit wrap); (d) plus, xor and or as the join of the axes.
