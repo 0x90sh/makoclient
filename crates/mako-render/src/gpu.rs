@@ -3428,11 +3428,12 @@ impl Renderer {
             if let Some(field) = &self.starfield {
                 field.draw_surfaces(&mut pass);
             }
+            timer.mark(&mut pass, Section::EntityBoxes);
             // 1.21.11 bodies first: its name tags live in the shared entity
             // pass and their see-through layer has to land on top of them.
-            self.entities_v774_renderer.draw(&mut pass);
+            self.entities_v774_renderer.draw(&mut pass, Some(timer));
             self.entity_renderer.draw(&mut pass);
-            timer.mark(&mut pass, Section::Entities);
+            timer.mark(&mut pass, Section::EntityShared);
             self.tiles.draw_opaque(&mut pass);
             if let Some(cracks) = &self.cracks {
                 cracks.draw(&mut pass);
