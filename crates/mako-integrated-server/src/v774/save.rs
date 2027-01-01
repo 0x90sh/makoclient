@@ -132,7 +132,7 @@ impl WorldMetaV774 {
             last_played: now_ms,
             game_mode,
             world_type,
-            time_of_day: 6000,
+            time_of_day: 0,
             difficulty: normal_difficulty(),
             generator: GENERATOR_VERSION,
             weather: Default::default(),
