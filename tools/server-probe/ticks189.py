@@ -288,9 +288,8 @@ def play(lab, scenes, spacing=16, half=64, y=8):
         depth = max(len(s.build) for s, _ in part)
         for i in range(depth):
             lab.run(*[put(add(at, b[0]), b[1], *b[2:]) for s, at in part if i < len(s.build) for b in s.build[i]], settle=8)
-        built = {s.name: len(lab.bot.events) for s, _ in part}
         lab.run("gamerule doTileDrops true", settle=3)
-        begin, zero = len(lab.bot.events), lab.bot.now
+        begin, zero, marks = len(lab.bot.events), lab.bot.now, []
         depth = max(len(s.steps) for s, _ in part)
         for i in range(depth):
             commands = []
@@ -300,9 +299,10 @@ def play(lab, scenes, spacing=16, half=64, y=8):
                         commands.append(b(at) if callable(b) else put(add(at, b[0]), b[1], *b[2:]))
             pause = max((s.ticks for s, _ in part if i < len(s.steps)), default=10)
             lab.run(*commands, settle=pause)
+            marks.append(lab.bot.now - zero)
         ids = {}
         for s, at in part:
-            out[s.name] = []
+            out[s.name] = [[t, "step ends", i] for i, t in enumerate(marks)]
         for e in lab.bot.events[begin:]:
             spot = None
             if e[1] in ("block", "action"):
@@ -329,7 +329,6 @@ def play(lab, scenes, spacing=16, half=64, y=8):
                 if abs(spot[0] - at[0]) <= 8 and abs(spot[2] - at[2]) <= 8:
                     out[s.name].append([e[0] - zero, e[1], [round(a - b, 3) for a, b in zip(spot, at)], *rest])
                     break
-        del built
     return out
 
 
@@ -425,6 +424,7 @@ def buckets(lab):
 
 def supports(lab):
     lab.run("gamerule randomTickSpeed 0", "gamerule doDaylightCycle false", "gamerule doMobSpawning false", "time set 6000", "weather clear 999999")
+    lab.write("supports-builds.json", written(support_scenes()))
     lab.write("supports-scenes.json", play(lab, support_scenes()))
     lab.write("supports-light.json", light_rows(lab))
     lab.write("supports-side.json", which_side(lab))
