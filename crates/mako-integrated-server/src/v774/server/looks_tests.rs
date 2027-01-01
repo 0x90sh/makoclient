@@ -2,6 +2,11 @@
 //! real client's open world, and everybody has to see the same at the same tick
 //! (`tools/lan-looks.py`; Oracle traces run 52835020315 from `scenarios/1.21.11-lan-guests-looks`).
 
+mod fights;
+mod messages;
+mod others;
+mod waypoints;
+
 use mako_protocol::v774::entities::clientbound::{
     EntityEvent, PlayerInfoUpdate, RemoveEntities, SpawnEntity,
 };

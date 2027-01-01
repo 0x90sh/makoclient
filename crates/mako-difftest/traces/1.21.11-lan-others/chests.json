@@ -1,0 +1,44 @@
+{"run": 53168456787, "cases": [
+ {"block": "chest", "slots": 27, "steps": [
+  {"name": "takes a stack", "clicks": [["Alice", 0, 0, 0]], "bob": [[0, null, 0]]},
+  {"name": "puts one down", "clicks": [["Alice", 2, 1, 0]], "bob": [[2, "stone", 1]]},
+  {"name": "puts one down again", "clicks": [["Alice", 2, 1, 0]], "bob": [[2, "stone", 2]]},
+  {"name": "puts the rest back", "clicks": [["Alice", 0, 0, 0]], "bob": [[0, "stone", 30]]},
+  {"name": "shift from the block", "clicks": [["Alice", 0, 0, 1]], "bob": [[0, null, 0]]},
+  {"name": "shift from the hand", "clicks": [["Alice", 57, 0, 1]], "bob": [[0, "iron_ingot", 7]]},
+  {"name": "by number", "clicks": [["Alice", 1, 5, 2]], "bob": [[1, null, 0]]},
+  {"name": "drops one", "clicks": [["Alice", 2, 0, 4]], "bob": [[2, "stone", 1]]},
+  {"name": "both in one tick", "clicks": [["Alice", 2, 0, 0], ["Bob", 2, 0, 0]], "bob": null},
+  {"name": "the other puts it", "clicks": [["Bob", 1, 0, 0], ["Alice", 1, 0, 0]], "bob": null},
+  {"name": "only in the own rows", "clicks": [["Alice", 27, 0, 0]], "bob": []},
+  {"name": "a hopper or a command", "clicks": [], "bob": [[0, "gold_ingot", 3]], "put": [0, "gold_ingot", 3]}
+ ]},
+ {"block": "barrel", "slots": 27, "steps": [
+  {"name": "takes a stack", "clicks": [["Alice", 0, 0, 0]], "bob": [[0, null, 0]]},
+  {"name": "puts one down", "clicks": [["Alice", 2, 1, 0]], "bob": [[2, "stone", 1]]},
+  {"name": "puts one down again", "clicks": [["Alice", 2, 1, 0]], "bob": [[2, "stone", 2]]},
+  {"name": "puts the rest back", "clicks": [["Alice", 0, 0, 0]], "bob": [[0, "stone", 30]]},
+  {"name": "shift from the block", "clicks": [["Alice", 0, 0, 1]], "bob": [[0, null, 0]]},
+  {"name": "shift from the hand", "clicks": [["Alice", 57, 0, 1]], "bob": [[0, "iron_ingot", 7]]},
+  {"name": "by number", "clicks": [["Alice", 1, 5, 2]], "bob": [[1, null, 0]]},
+  {"name": "drops one", "clicks": [["Alice", 2, 0, 4]], "bob": [[2, "stone", 1]]},
+  {"name": "both in one tick", "clicks": [["Alice", 2, 0, 0], ["Bob", 2, 0, 0]], "bob": null},
+  {"name": "the other puts it", "clicks": [["Bob", 1, 0, 0], ["Alice", 1, 0, 0]], "bob": null},
+  {"name": "only in the own rows", "clicks": [["Alice", 27, 0, 0]], "bob": []},
+  {"name": "a hopper or a command", "clicks": [], "bob": [[0, "gold_ingot", 3]], "put": [0, "gold_ingot", 3]}
+ ]},
+ {"block": "double chest", "slots": 54, "steps": [
+  {"name": "takes a stack", "clicks": [["Alice", 0, 0, 0]], "bob": [[0, null, 0]]},
+  {"name": "puts one down", "clicks": [["Alice", 2, 1, 0]], "bob": [[2, "stone", 1]]},
+  {"name": "puts one down again", "clicks": [["Alice", 2, 1, 0]], "bob": [[2, "stone", 2]]},
+  {"name": "puts the rest back", "clicks": [["Alice", 0, 0, 0]], "bob": [[0, "stone", 30]]},
+  {"name": "shift from the block", "clicks": [["Alice", 0, 0, 1]], "bob": [[0, null, 0]]},
+  {"name": "shift from the hand", "clicks": [["Alice", 84, 0, 1]], "bob": [[0, "iron_ingot", 7]]},
+  {"name": "by number", "clicks": [["Alice", 1, 5, 2]], "bob": [[1, null, 0]]},
+  {"name": "drops one", "clicks": [["Alice", 2, 0, 4]], "bob": [[2, "stone", 1]]},
+  {"name": "both in one tick", "clicks": [["Alice", 2, 0, 0], ["Bob", 2, 0, 0]], "bob": null},
+  {"name": "the other puts it", "clicks": [["Bob", 1, 0, 0], ["Alice", 1, 0, 0]], "bob": null},
+  {"name": "only in the own rows", "clicks": [["Alice", 54, 0, 0]], "bob": []},
+  {"name": "a hopper or a command", "clicks": [], "bob": [[0, "gold_ingot", 3]], "put": [0, "gold_ingot", 3]}
+ ]}
+]}
