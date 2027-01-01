@@ -378,8 +378,8 @@ def build(effects, food, potions):
         "effect clear Probe jump_boost", "effect clear Probe speed", "effect clear @a", "effect clear", "effect clear Probe",
         "effect clear @a", "effect clear Nobody", "effect clear Probe nothing", "effect give @s speed 2", "effect clear @s",
     ]  # fmt: skip
-    scene("command", 30 + 4 * len(asked), {0: "gamerule minecraft:send_command_feedback true", 29 + 4 * len(asked): "gamerule minecraft:send_command_feedback false"},
-          {10 + 4 * n: [["command", c]] for n, c in enumerate(asked)}, rate=40)
+    scene("command", 30 + 25 * len(asked), {0: "gamerule minecraft:send_command_feedback true", 29 + 25 * len(asked): "gamerule minecraft:send_command_feedback false"},
+          {10 + 25 * n: [["command", c]] for n, c in enumerate(asked)})
 
 
 class Player(guest.Guest):
@@ -544,7 +544,7 @@ class World:
             "scoreboard objectives add probe dummy", "scoreboard players set #run probe -1", "gamerule minecraft:keep_inventory true",
             "gamerule minecraft:spawn_mobs false", "gamerule minecraft:advance_time false", "gamerule minecraft:advance_weather false",
             "gamerule minecraft:send_command_feedback false", "gamerule minecraft:log_admin_commands false",
-            "setworldspawn 0 100 0", "op Probe", "gamerule minecraft:respawn_radius 0", "forceload add -16 -16 16 16",
+            "setworldspawn 0 100 0", "gamerule minecraft:respawn_radius 0", "forceload add -16 -16 16 16",
             "fill -16 99 -16 16 99 16 smooth_stone", "execute in the_nether run forceload add 0 0",
         ):  # fmt: skip
             self.server.send(line)
@@ -552,6 +552,7 @@ class World:
         for player in self.players:
             if not player.playing.wait(60):
                 raise SystemExit("a player did not get in")
+        self.server.send("op Probe")
         time.sleep(3)
 
     def act(self, act, log):
@@ -638,12 +639,12 @@ class World:
 
 KEPT = (
     "each_", "stack_", "flags_", "tick_", "absorption_", "health_boost_", "damage_", "water_", "fall_", "totem_", "clear_all",
-    "eat_", "contents_", "mode_", "peaceful", "saturation_amount", "infinite_", "boost_", "partly_", "resisted_", "full_", "dead_waits",
+    "eat_", "contents_", "mode_", "peaceful", "saturation_amount", "infinite_", "boost_", "partly_", "resisted_", "full_",
 )  # fmt: skip
 # The same again, or nothing that our test asks for.
 LEFT_OUT = re.compile(
     r"tick_\w+_6|tick_hunger_[24]|tick_saturation_.*|water_(none|out|water_breathing_late)|health_boost_1|absorption_[13]|"
-    r"eat_(chicken|rotten_flesh|poisonous_potato|apple_creative|.*_plain|.*_creative|potion_(water|awkward))"
+    r"boost_hunger.*|eat_(chicken|rotten_flesh|poisonous_potato|apple_creative|.*_plain|.*_creative|potion_(water|awkward))"
 )
 
 

@@ -26,7 +26,7 @@ use mako_protocol::v774::login::{LoginAcknowledged, LoginStart};
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::metadata::{EntityDataValue, ParticleData};
 use mako_protocol::v774::play::clientbound::SetHealth;
-use mako_protocol::v774::play::serverbound::{MovePlayerPos, SetHeldSlot};
+use mako_protocol::v774::play::serverbound::{ClientCommand, MovePlayerPos, SetHeldSlot};
 use mako_protocol::v774::slot::{
     DataComponent, EffectDetails, PotionContents, PotionEffect, Slot, SuspiciousStewEffect,
 };
@@ -361,14 +361,7 @@ impl Player {
                 self.take("milk_bucket", Vec::new());
             } else if !given.is_empty() {
                 drinks.push(tick);
-                let contents = PotionContents {
-                    potion_id: None,
-                    custom_color: None,
-                    custom_effects: given,
-                    custom_name: None,
-                };
-                let contents = DataComponent::PotionContents(Box::new(contents));
-                self.take("potion", vec![contents]);
+                self.take("potion", vec![custom(given)]);
             }
         }
         assert!(drinks.len() < 9, "no room for so many drinks");
@@ -467,6 +460,7 @@ fn components(item: &str) -> Vec<DataComponent> {
     vec![DataComponent::SuspiciousStewEffects(effects.collect())]
 }
 
+/// From `["give", name, strength, ticks, flags]`.
 fn potion_effect(step: &[Value]) -> PotionEffect {
     let flags = int(&step[4]);
     PotionEffect {
@@ -480,6 +474,15 @@ fn potion_effect(step: &[Value]) -> PotionEffect {
             hidden_effect: None,
         },
     }
+}
+
+fn custom(custom_effects: Vec<PotionEffect>) -> DataComponent {
+    DataComponent::PotionContents(Box::new(PotionContents {
+        potion_id: None,
+        custom_color: None,
+        custom_effects,
+        custom_name: None,
+    }))
 }
 
 fn attributes(told: &UpdateAttributes) -> Value {
@@ -738,6 +741,9 @@ fn regeneration_poison_and_wither_keep_their_time() {
         "tick_wither_for_8",
         "tick_wither_for_infinite",
         "tick_wither_again",
+        "infinite_later",
+        "infinite_strong",
+        "infinite_wither",
     ] {
         health_alike(name);
     }
@@ -798,6 +804,8 @@ fn resistance_takes_its_share_and_fire_does_nothing_to_the_fireproof() {
         }
     }
     health_alike("damage_resisted_cooldown");
+    health_alike("resisted_poison");
+    health_alike("full_resistance_dies");
 }
 
 #[test]
@@ -841,6 +849,109 @@ fn effects_change_attributes() {
         let real = recorded(scene(name));
         let ours = Player::new(None).play(scene(name)).told;
         assert_eq!(modifiers(&ours), modifiers(&real), "{name}");
+    }
+}
+
+/// Scenes `eat_potion_healing_hurt` and `eat_potion_strong_harming`.
+#[test]
+fn what_works_at_once_is_drunk_without_a_word() {
+    for (effect, strength, before, after, damage) in [
+        ("instant_health", 0, 8.0, 12.0, None),
+        ("instant_damage", 1, 20.0, 8.0, Some(23)),
+    ] {
+        let mut player = Player::new(Some(SavedVitalsV774 {
+            health: before,
+            ..hungry().unwrap()
+        }));
+        let given = potion_effect(json!([0, effect, strength, 1, 6]).as_array().unwrap());
+        player.take("potion", vec![custom(vec![given])]);
+        player.use_item();
+        player.tick(0, Output::default(), false);
+        assert_eq!(player.session.vitals().health, after, "{effect}");
+        let told = &player.heard.told;
+        assert!(told.iter().all(|(_, what)| what[0] != "effect"), "{effect}");
+        let blow = told.iter().find(|(_, what)| what[0] == "damage");
+        let blow = blow.and_then(|(_, what)| what[1].as_i64());
+        assert_eq!(blow, damage, "{effect}");
+    }
+}
+
+/// Scenes `death` and `dead_waits` of the recordings.
+#[test]
+fn a_new_life_begins_without_effects() {
+    let mut player = Player::new(None);
+    for _ in 0..2 {
+        let speed = potion_effect(json!([0, "speed", 0, 1200, 6]).as_array().unwrap());
+        player.take("potion", vec![custom(vec![speed])]);
+    }
+    player.use_item();
+    player.tick(0, Output::default(), false);
+    let first = json!(["effect", "speed", 0, 1200, 14]);
+    assert!(player.heard.told.contains(&(0, first.clone())));
+    player.tick(1, Output::default(), false);
+    let mut blow = Output::default();
+    player
+        .session
+        .take_damage(100.0, None, None, &mut blow)
+        .unwrap();
+    assert!(player.session.vitals().dead);
+    player.tick(2, blow, false);
+    player.heard.told.clear();
+    let born = player.send(&ClientCommand { action: 0 });
+    player.tick(3, born, false);
+    for tick in 4..30 {
+        player.tick(tick, Output::default(), false);
+    }
+    assert!(!player.session.vitals().dead);
+    let told = effects_told(&player.heard.told);
+    assert!(told.is_empty(), "{told:?}");
+    let speed = potion_effect(json!([0, "speed", 0, 1200, 6]).as_array().unwrap());
+    player.take("potion", vec![custom(vec![speed])]);
+    player.send(&SetHeldSlot { slot: 0 });
+    player.use_item();
+    player.tick(30, Output::default(), false);
+    // With the 8 of an effect the player did not have.
+    assert!(player.heard.told.contains(&(30, first)));
+}
+
+#[test]
+fn a_blow_that_reaches_the_health_makes_hungry() {
+    health_alike("partly_absorbed");
+    let scene = scene("partly_absorbed");
+    let heard = Player::new(hungry()).play(scene);
+    // Our own blows cost this already (`Vitals::hurt_exhausts`); what the golden hearts take must not.
+    let end = heard.vitals[&50].exhaustion;
+    assert!((end - 0.2).abs() < 1.0e-5, "{end}");
+    let mut player = Player::new(hungry());
+    let hearts = potion_effect(json!([0, "absorption", 3, 600, 6]).as_array().unwrap());
+    player.take("potion", vec![custom(vec![hearts])]);
+    player.use_item();
+    player.tick(0, Output::default(), false);
+    let mut out = Output::default();
+    player
+        .session
+        .take_damage(5.0, None, None, &mut out)
+        .unwrap();
+    let vitals = player.session.vitals();
+    assert_eq!((vitals.health, vitals.exhaustion), (20.0, 0.0));
+}
+
+/// Natural healing goes up to the new maximum. The last sip comes a tick before a command would, so only the steps count.
+#[test]
+fn more_health_heals_by_itself() {
+    let scene = scene("boost_heals_naturally");
+    let steps = |all: Vec<f64>| -> Vec<f64> {
+        let mut all = all;
+        all.dedup();
+        all
+    };
+    let heard = Player::new(None).play(scene);
+    let ours = steps(heard.vitals.values().map(|v| v.health.into()).collect());
+    let states = scene["state"].as_array().unwrap().iter();
+    let real = steps(states.map(|state| state[1].as_f64().unwrap()).collect());
+    assert_eq!(ours.len(), real.len(), "{ours:?}, not {real:?}");
+    for (ours, real) in ours.iter().zip(&real) {
+        assert!((ours - real).abs() < 1.0e-4, "{ours}, not {real}");
     }
 }
 
@@ -931,6 +1042,24 @@ fn food_and_bottles_give_and_take_what_they_say() {
         assert!(!real.is_empty(), "{name}");
         let ours = Player::with(MEALS, hungry()).play(scene(name)).told;
         assert_eq!(effects_told(&ours), real, "{name}");
+    }
+}
+
+/// The real one was at 7.2 with the last bite, too.
+#[test]
+fn saturation_fills_twice_as_much_as_it_feeds() {
+    let scene = scene("eat_suspicious_stew_two");
+    let heard = Player::with(MEALS, hungry()).play(scene);
+    for state in scene["state"].as_array().unwrap() {
+        let tick = int(&state[0]) - 1;
+        if tick < 52 {
+            continue;
+        }
+        let (ours, real) = (heard.vitals[&tick].saturation, state[3].as_f64().unwrap());
+        assert!(
+            (f64::from(ours) - real).abs() < 1.0e-4,
+            "{ours}, not {real}"
+        );
     }
 }
 
