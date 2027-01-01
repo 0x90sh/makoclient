@@ -1,0 +1,1090 @@
+{
+ "broken": {
+  "box_full_survival": {
+   "mode": "survival",
+   "item": "01d4040600491b070100000000000000000000000000000000000000000000000000000001a8070200030506080005426c616465060800044d696e650b010800044c696e65000a01000161010013031501",
+   "titles": [
+    "01140800044d696e65"
+   ],
+   "broken": [
+    {
+     "stacks": [
+      "01d4040200060800044d696e65491b070100000000000000000000000000000000000000000000000000000001a8070200030506080005426c616465"
+     ],
+     "centred": false
+    }
+   ]
+  },
+  "box_full_creative": {
+   "mode": "creative",
+   "item": "01d4040600491b070100000000000000000000000000000000000000000000000000000001a8070200030506080005426c616465060800044d696e650b010800044c696e65000a01000161010013031501",
+   "titles": [
+    "03140800044d696e65"
+   ],
+   "broken": [
+    {
+     "stacks": [
+      "01d40406000b010800044c696e65000a01000161010013031501060800044d696e65491b070100000000000000000000000000000000000000000000000000000001a8070200030506080005426c616465"
+     ],
+     "centred": true
+    }
+   ]
+  },
+  "box_empty_survival": {
+   "mode": "survival",
+   "item": "01d4040000",
+   "titles": [
+    "05140a0800097472616e736c6174650014636f6e7461696e65722e7368756c6b6572426f7800"
+   ],
+   "broken": [
+    {
+     "stacks": [
+      "01d4040000"
+     ],
+     "centred": false
+    }
+   ]
+  },
+  "box_empty_creative": {
+   "mode": "creative",
+   "item": "01d4040000",
+   "titles": [
+    "07140a0800097472616e736c6174650014636f6e7461696e65722e7368756c6b6572426f7800"
+   ],
+   "broken": [
+    {
+     "stacks": [],
+     "centred": true
+    }
+   ]
+  },
+  "box_named_creative": {
+   "mode": "creative",
+   "item": "01d4040500060800044d696e650b010800044c696e65000a01000161010013031501",
+   "titles": [],
+   "broken": [
+    {
+     "stacks": [],
+     "centred": true
+    }
+   ]
+  },
+  "box_named_survival": {
+   "mode": "survival",
+   "item": "01d4040500060800044d696e650b010800044c696e65000a01000161010013031501",
+   "titles": [],
+   "broken": [
+    {
+     "stacks": [
+      "01d4040100060800044d696e65"
+     ],
+     "centred": false
+    }
+   ]
+  },
+  "box_plain_full": {
+   "mode": "survival",
+   "item": "01c5040100491b070100000000000000000000000000000000000000000000000000000001a8070200030506080005426c616465",
+   "titles": [],
+   "broken": [
+    {
+     "stacks": [
+      "01c5040100491b070100000000000000000000000000000000000000000000000000000001a8070200030506080005426c616465"
+     ],
+     "centred": false
+    }
+   ]
+  },
+  "box_by_hand": {
+   "mode": "survival",
+   "item": "01d4040000",
+   "titles": [
+    "09140a0800097472616e736c6174650014636f6e7461696e65722e7368756c6b6572426f7800"
+   ],
+   "broken": [
+    {
+     "stacks": [
+      "01d4040100490105fd060000"
+     ],
+     "centred": false
+    },
+    {
+     "stacks": [
+      "01d4040000"
+     ],
+     "centred": false
+    }
+   ]
+  },
+  "box_by_hand_creative": {
+   "mode": "creative",
+   "item": "01d4040000",
+   "titles": [
+    "0b140a0800097472616e736c6174650014636f6e7461696e65722e7368756c6b6572426f7800"
+   ],
+   "broken": [
+    {
+     "stacks": [
+      "01d4040100490105fd060000"
+     ],
+     "centred": true
+    },
+    {
+     "stacks": [],
+     "centred": true
+    }
+   ]
+  },
+  "box_locked": {
+   "mode": "survival",
+   "item": "01d40401004c0a0800056974656d73000f6d696e6563726166743a737469636b00",
+   "titles": [],
+   "broken": [
+    {
+     "stacks": [
+      "01d40401004c0a0800056974656d73000f6d696e6563726166743a737469636b00"
+     ],
+     "centred": false
+    }
+   ]
+  }
+ },
+ "covered": [
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "air"
+   },
+   "opens": true
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "stone"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "glass"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "stone_slab[type=bottom,waterlogged=false]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "stone_slab[type=top,waterlogged=false]"
+   },
+   "opens": true
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "white_carpet"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "torch"
+   },
+   "opens": true
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "oak_leaves[distance=7,persistent=false,waterlogged=false]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "snow[layers=1]"
+   },
+   "opens": true
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "snow[layers=2]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "snow[layers=5]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "snow[layers=8]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "water[level=0]"
+   },
+   "opens": true
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "cobweb"
+   },
+   "opens": true
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "chest[facing=north,type=single,waterlogged=false]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "red_shulker_box[facing=up]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "red_shulker_box[facing=down]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "oak_trapdoor[facing=north,half=bottom,open=false,powered=false,waterlogged=false]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "oak_trapdoor[facing=north,half=top,open=false,powered=false,waterlogged=false]"
+   },
+   "opens": true
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "oak_trapdoor[facing=north,half=bottom,open=true,powered=false,waterlogged=false]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "oak_pressure_plate[powered=false]"
+   },
+   "opens": true
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "rail[shape=north_south,waterlogged=false]"
+   },
+   "opens": true
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "ladder[facing=south,waterlogged=false]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "lantern[hanging=false,waterlogged=false]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "farmland[moisture=0]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "soul_sand"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "iron_bars[east=false,north=false,south=false,waterlogged=false,west=false]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "flower_pot"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "scaffolding[bottom=false,distance=7,waterlogged=false]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "powder_snow"
+   },
+   "opens": true
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "end_rod[facing=up]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "stone_stairs[facing=north,half=bottom,shape=straight,waterlogged=false]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "stone_stairs[facing=north,half=top,shape=straight,waterlogged=false]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "cactus[age=0]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "oak_sign[rotation=0,waterlogged=false]"
+   },
+   "opens": true
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "hopper[enabled=true,facing=down]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "enchanting_table"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "lightning_rod[facing=up,powered=false,waterlogged=false]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "candle[candles=1,lit=false,waterlogged=false]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "moving_piston[facing=north,type=normal]"
+   },
+   "opens": true
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "barrier[waterlogged=false]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "light[level=15,waterlogged=false]"
+   },
+   "opens": true
+  },
+  {
+   "block": "red_shulker_box[facing=south]",
+   "beside": {
+    "at": [
+     0,
+     0,
+     1
+    ],
+    "state": "stone"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=south]",
+   "beside": {
+    "at": [
+     0,
+     0,
+     1
+    ],
+    "state": "stone_slab[type=bottom,waterlogged=false]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=south]",
+   "beside": {
+    "at": [
+     0,
+     0,
+     1
+    ],
+    "state": "stone_slab[type=top,waterlogged=false]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=south]",
+   "beside": {
+    "at": [
+     0,
+     0,
+     1
+    ],
+    "state": "white_carpet"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=south]",
+   "beside": {
+    "at": [
+     0,
+     0,
+     1
+    ],
+    "state": "oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=south]",
+   "beside": {
+    "at": [
+     0,
+     0,
+     1
+    ],
+    "state": "torch"
+   },
+   "opens": true
+  },
+  {
+   "block": "red_shulker_box[facing=south]",
+   "beside": {
+    "at": [
+     0,
+     0,
+     1
+    ],
+    "state": "oak_trapdoor[facing=north,half=bottom,open=true,powered=false,waterlogged=false]"
+   },
+   "opens": true
+  },
+  {
+   "block": "red_shulker_box[facing=south]",
+   "beside": {
+    "at": [
+     0,
+     0,
+     1
+    ],
+    "state": "oak_trapdoor[facing=south,half=bottom,open=true,powered=false,waterlogged=false]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=south]",
+   "beside": {
+    "at": [
+     0,
+     0,
+     1
+    ],
+    "state": "stone_stairs[facing=south,half=bottom,shape=straight,waterlogged=false]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=south]",
+   "beside": {
+    "at": [
+     0,
+     0,
+     1
+    ],
+    "state": "stone_stairs[facing=north,half=bottom,shape=straight,waterlogged=false]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=south]",
+   "beside": {
+    "at": [
+     0,
+     0,
+     1
+    ],
+    "state": "chest[facing=north,type=single,waterlogged=false]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=south]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "stone"
+   },
+   "opens": true
+  },
+  {
+   "block": "red_shulker_box[facing=east]",
+   "beside": {
+    "at": [
+     1,
+     0,
+     0
+    ],
+    "state": "stone"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "cocoa[age=0,facing=north]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "cocoa[age=2,facing=north]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "iron_chain[axis=x,waterlogged=false]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "brewing_stand[has_bottle_0=false,has_bottle_1=false,has_bottle_2=false]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "big_dripleaf[facing=north,tilt=none,waterlogged=false]"
+   },
+   "opens": true
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "lantern[hanging=true,waterlogged=false]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "stone_button[face=wall,facing=north,powered=false]"
+   },
+   "opens": true
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "skeleton_skull[powered=false,rotation=0]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "skeleton_wall_skull[facing=north,powered=false]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "grindstone[face=ceiling,facing=north]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "bell[attachment=ceiling,facing=north,powered=false]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "end_rod[facing=north]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "honey_block"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "sweet_berry_bush[age=0]"
+   },
+   "opens": true
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "bamboo[age=0,leaves=none,stage=0]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "amethyst_cluster[facing=up,waterlogged=false]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "oak_hanging_sign[attached=false,rotation=0,waterlogged=false]"
+   },
+   "opens": true
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "white_banner[rotation=0]"
+   },
+   "opens": true
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "piston_head[facing=down,short=false,type=normal]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "white_bed[facing=north,occupied=false,part=foot]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "cake[bites=0]"
+   },
+   "opens": false
+  },
+  {
+   "block": "red_shulker_box[facing=up]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "turtle_egg[eggs=1,hatch=0]"
+   },
+   "opens": false
+  }
+ ]
+}
