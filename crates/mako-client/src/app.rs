@@ -12462,6 +12462,11 @@ fn outgoing_chat(text: &str) -> Option<&str> {
 }
 
 #[cfg(test)]
+mod hoe_tests;
+#[cfg(test)]
+mod own_hand;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::demo::SPAWN;

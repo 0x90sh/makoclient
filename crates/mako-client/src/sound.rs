@@ -41,12 +41,18 @@ fn centre(at: [i32; 3]) -> [f64; 3] {
     at.map(|v| f64::from(v) + 0.5)
 }
 
+/// Name, place, loudness and pitch.
+#[cfg(test)]
+pub type Heard = (String, [f64; 3], f32, f32);
+
 pub struct Sounds {
     audio: Audio,
     walker: Walker,
     rng: Rng,
     start: TickStart,
     cues: Vec<Cue>,
+    #[cfg(test)]
+    pub heard: std::cell::RefCell<Vec<Heard>>,
 }
 
 impl Sounds {
@@ -71,6 +77,8 @@ impl Sounds {
             rng: Rng::new(seed),
             start: TickStart::default(),
             cues: Vec::new(),
+            #[cfg(test)]
+            heard: std::cell::RefCell::default(),
         }
     }
 
@@ -125,6 +133,10 @@ impl Sounds {
     }
 
     pub fn named(&mut self, name: &str, at: [f64; 3], volume: f32, pitch: f32) {
+        #[cfg(test)]
+        self.heard
+            .borrow_mut()
+            .push((name.to_string(), at, volume, pitch));
         self.audio.play(name, Some(at), volume, pitch);
     }
 
@@ -143,6 +155,10 @@ impl Sounds {
     }
 
     fn cue(&self, cue: Cue) {
+        #[cfg(test)]
+        self.heard
+            .borrow_mut()
+            .push((cue.event.to_string(), cue.at, cue.volume, cue.pitch));
         self.audio
             .play(cue.event, Some(cue.at), cue.volume, cue.pitch);
     }
